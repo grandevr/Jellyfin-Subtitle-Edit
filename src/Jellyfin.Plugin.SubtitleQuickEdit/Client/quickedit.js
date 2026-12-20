@@ -24,6 +24,9 @@
     const FLOATING_AFTER_MS = 3000; // no OSD button row this long after playback started: use the floating button
     const MENU_WINDOW_MS = 60000; // a menu choice counts as a subtitle choice this long after the subtitle button was clicked
     const SESSION_RETRY_MS = [500, 1000, 2000, 4000]; // Sessions may not show the item at the very start of playback
+    // A failed rights check (Me) is tried again after these waits, the last one repeating, until the server answers. It
+    // fails for a short while when the page was open across a server restart.
+    const ME_RETRY_MS = [2000, 5000, 10000, 30000, 60000];
     const REFRESH_DELAY_MS = 100; // coalesces bursts of DOM changes into one refresh
     const RELOAD_OFF_MS = 1500; // Reload: how long the subtitle stays off before it is switched on again
     const RELOAD_CHECK_MS = 5000; // Reload: how long to wait for the player to show the saved text before the fallback
@@ -51,6 +54,10 @@
         userId: null,
         isAdmin: false,
         me: null, // the server's Me answer: what this user may do
+        meKnown: false, // whether the server has answered Me for this user (null me with false: ask again)
+        meLoading: false, // whether a Me request is under way
+        meFailures: 0, // Me requests in a row that failed, for the wait before the next one
+        meRetryAt: 0, // when a failed Me may be asked again
         mode: null, // 'edit' (save directly), 'submit' (send for review) or null (no editor), from L.editorMode
         video: null, // the current <video>; a new one is created for every playback
         playbackSeq: 0, // bumped on every new playback, so late answers for an old one are ignored
@@ -155,12 +162,23 @@
         const client = window.ApiClient;
         const userId = client && typeof client.getCurrentUserId === 'function' ? client.getCurrentUserId() : null;
         if (userId === state.userId) {
+            if (userId && !state.meKnown && !state.meLoading && now() >= state.meRetryAt) {
+                // The last rights check failed (the server was restarting, the network dropped): ask again.
+                loadMe().then(function () {
+                    scheduleRefresh();
+                });
+            }
+
             return;
         }
 
         state.userId = userId;
         state.isAdmin = false;
         state.me = null;
+        state.meKnown = false;
+        state.meLoading = false;
+        state.meFailures = 0;
+        state.meRetryAt = 0;
         state.mode = null;
         state.tracks = {};
         state.cues = {};
@@ -178,16 +196,32 @@
     /** Asks the server what this user may do (the settings can change at any time). Resolves with the answer or null. */
     function loadMe() {
         const userId = state.userId;
+        state.meLoading = true;
         return apiGet('SubtitleQuickEdit/Me').then(function (me) {
             if (state.userId === userId) {
                 state.me = me || null;
+                state.meKnown = true;
+                state.meLoading = false;
+                state.meFailures = 0;
                 state.isAdmin = Boolean(me && me.isAdmin);
                 state.mode = L.editorMode(me);
             }
 
             return me || null;
         }, function () {
-            return null; // Not known: no editor.
+            if (state.userId === userId) {
+                state.meLoading = false;
+                if (!state.meKnown) {
+                    // Not known yet: no editor for now, and ask again later. A failed re-check (admin panel) keeps the
+                    // earlier answer.
+                    const wait = ME_RETRY_MS[Math.min(state.meFailures, ME_RETRY_MS.length - 1)];
+                    state.meFailures++;
+                    state.meRetryAt = now() + wait;
+                    setTimeout(scheduleRefresh, wait);
+                }
+            }
+
+            return null;
         });
     }
 
@@ -2894,6 +2928,8 @@
                 userId: state.userId,
                 isAdmin: state.isAdmin,
                 mode: state.mode,
+                meKnown: state.meKnown,
+                meFailures: state.meFailures,
                 hasVideo: Boolean(state.video),
                 session: state.session ? Object.assign({}, state.session) : null,
                 menu: state.menu ? Object.assign({}, state.menu) : null,

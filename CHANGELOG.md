@@ -10,6 +10,8 @@ version's changelog.
   player, also with subtitles off, and shows as soon as the player's controls do. With no editable subtitle on, the
   panel offers a new track (with a language for its name); the first Save writes `{video}[.{language}].srt` next to the
   video and restarts playback on it. Admins see these files with the editable copies in the settings page.
+- Fix: the edit button no longer stays hidden in a browser tab that was open while the server restarted. When the
+  check of what the user may do fails, the editor now asks again a few seconds later instead of never.
 
 ## 1.3.0.0
 

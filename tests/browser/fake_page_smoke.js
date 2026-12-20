@@ -28,6 +28,9 @@ const NOSUB = location.search.indexOf('nosub=1') >= 0; // playback starts with s
 const SLOW = location.search.indexOf('slow=1') >= 0; // Sessions shows the item only 3 s after the page started
 const TAKEN = location.search.indexOf('taken=1') >= 0; // a new track's file name is already taken (by track 0)
 const STARTED = Date.now();
+// Me fails this many times first, as while the server restarts with the page open.
+window.fakeMeFails = Number((location.search.match(/mefail=(\\d+)/) || [])[1] || 0);
+window.fakeMeAsked = 0;
 window.fakeNewSent = [];
 window.fakeParams = {};
 window.fakeExtractSent = [];
@@ -97,7 +100,9 @@ setTimeout(() => {
   };
   window.ApiClient = { getCurrentUserId: () => 'u1', getCurrentUser: () => Promise.resolve({ Policy: { IsAdministrator: true }, Configuration: { SubtitleLanguagePreference: 'pol' } }),
     isLoggedIn: () => true, accessToken: () => 't', deviceId: () => 'd', getUrl: (p, q) => { if (q) { window.fakeParams[p] = q; } return p; },
-    getJSON: (u) => R[u] ? Promise.resolve(copy(R[u]())) : Promise.reject(new Error('no ' + u)),
+    getJSON: (u) => u === 'SubtitleQuickEdit/Me' && window.fakeMeAsked++ < window.fakeMeFails
+      ? Promise.reject({ status: 503, json: () => Promise.reject(new Error('not JSON')) })
+      : R[u] ? Promise.resolve(copy(R[u]())) : Promise.reject(new Error('no ' + u)),
     ajax: (o) => {
       const body = o.data ? JSON.parse(o.data) : null;
       if (o.url === 'SubtitleQuickEdit/Items/abc/Subtitles/0/Edits') {
@@ -801,6 +806,20 @@ const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><bod
   await nv.waitForTimeout(2500);
   checks['new track: a submitter gets no button with subtitles off'] = !(await nv.$('.sqe-edit-button'));
   await nv.close();
+
+  const mf = await b.newPage();
+  await mf.route(ORIGIN + '/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+  mf.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
+  await mf.goto(ORIGIN + '/web/index.html?mefail=2');
+  await mf.waitForTimeout(1500);
+  checks['rights check failed: no button yet'] = !(await mf.$('.sqe-edit-button'));
+  await mf.waitForSelector('.sqe-edit-button', { timeout: 12000 }).catch(() => null);
+  const mfState = await mf.evaluate(() => ({ asked: window.fakeMeAsked, s: window.SubtitleQuickEdit.debugState() }));
+  checks['rights check failed: asked again and the button shows'] = Boolean(await mf.$('.sqe-edit-button')) &&
+    mfState.asked === 3 && mfState.s.mode === 'edit' && mfState.s.meKnown && mfState.s.meFailures === 0;
+  await mf.waitForTimeout(3000);
+  checks['rights check: not asked again once answered'] = (await mf.evaluate(() => window.fakeMeAsked)) === 3;
+  await mf.close();
 
   checks['no errors in the console'] = logs.every((l) => !/^(error|pageerror)/.test(l));
 
