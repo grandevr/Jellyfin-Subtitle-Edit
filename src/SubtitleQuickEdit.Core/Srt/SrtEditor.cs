@@ -204,7 +204,9 @@ internal static class SrtEditor
                 .Append(body.Replace("\n", eol, StringComparison.Ordinal)).Append(eol).Append(eol);
         }
 
-        byte[] content = new UTF8Encoding(false).GetBytes(text.ToString());
+        // With a byte-order mark: without one, a short file is read by guessing, and the guess (ours and Jellyfin's) can
+        // take UTF-8 for a single-byte code page, for example with one Finnish "ä" in a line.
+        byte[] content = new UTF8Encoding(true).GetPreamble().Concat(new UTF8Encoding(false).GetBytes(text.ToString())).ToArray();
         SrtParseResult parsed = SrtParser.Parse(content);
         if (parsed.Document is null || parsed.Document.Cues.Count != expected.Count)
         {

@@ -21,22 +21,28 @@ public class SrtComposeTests
 
         string text = Encoding.UTF8.GetString(result.Content.Span);
         Assert.Equal(
-            "1\r\n00:00:01,000 --> 00:00:02,000\r\nFirst\r\nline two\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,500\r\nSecond\r\n\r\n",
+            "\uFEFF1\r\n00:00:01,000 --> 00:00:02,000\r\nFirst\r\nline two\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,500\r\nSecond\r\n\r\n",
             text);
         Assert.Equal(1, result.AddedCuePositions["a"]);
         Assert.Equal(2, result.AddedCuePositions["b"]);
         Assert.Equal(SubtitleHash.Compute(result.Content.ToArray()), result.Hash);
     }
 
-    [Fact]
-    public void The_new_file_is_editable_utf8_without_a_bom()
+    [Theory]
+    [InlineData("Zażółć gęślą jaźń")]
+    [InlineData("Uusi rivi testistä")]
+    [InlineData("Ä")]
+    [InlineData("Größe")]
+    [InlineData("café")]
+    public void The_new_file_is_editable_utf8_with_a_bom(string line)
     {
-        SubtitleApplyResult result = SrtDocument.Compose(new[] { new SubtitleAddCue("a", 0, 900, "Zażółć gęślą jaźń") });
+        SubtitleApplyResult result = SrtDocument.Compose(new[] { new SubtitleAddCue("a", 0, 900, line) });
 
         TrackInspection inspection = SubtitleTrackInspector.InspectContent(SubtitleFormat.Srt, result.Content.ToArray());
         Assert.True(inspection.Editable);
-        Assert.Equal("Zażółć gęślą jaźń", inspection.Document!.Cues.Single().Text);
-        Assert.NotEqual(0xEF, result.Content.Span[0]);
+        Assert.Equal(line, inspection.Document!.Cues.Single().Text);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, result.Content.Span[..3].ToArray());
+        Assert.Equal("utf-8", SubtitleEncoding.Detect(result.Content.ToArray())!.Name);
     }
 
     [Fact]
