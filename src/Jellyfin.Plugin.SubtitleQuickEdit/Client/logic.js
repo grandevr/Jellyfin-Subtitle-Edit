@@ -23,6 +23,7 @@
     const MIN_DEFAULT_LENGTH_MS = 500; // the default end is never closer than this to the start
     const SESSIONS_LAG_MS = 10000; // how long GET /Sessions can take to show a subtitle change (6 s measured, with margin)
     const DRAFT_VERSION = 1;
+    const NOT_APPLIED = 'Not applied yet: '; // starts the reason of a kept change that could not be staged
 
     // ---- time -------------------------------------------------------------------------------------------------
 
@@ -637,7 +638,7 @@
             }
 
             row.status = 'failed';
-            row.message = message;
+            row.message = NOT_APPLIED + message;
             return copyRow(row);
         }
 
@@ -660,7 +661,7 @@
             row.endMs = roundTime(ok(line.endMs) ? line.endMs : fallback.endMs, this.format);
             row.text = normalizeText(String(line.text));
             row.status = 'failed';
-            row.message = message;
+            row.message = NOT_APPLIED + message;
             return copyRow(row);
         }
 
@@ -1002,7 +1003,7 @@
                         row.start = found.start;
                         row.end = found.end;
                         row.status = 'failed';
-                        row.message = text.ok ? timeErrors[0].message : text.error.message;
+                        row.message = NOT_APPLIED + (text.ok ? timeErrors[0].message : text.error.message);
                         summary.failed.push(row.rowId);
                     } else if (found) {
                         row.cueIndex = found.index;
@@ -1032,7 +1033,7 @@
                         summary.restored.push(row.rowId);
                     } else {
                         row.status = 'failed';
-                        row.message = checked.errors[0].message;
+                        row.message = NOT_APPLIED + checked.errors[0].message;
                         summary.failed.push(row.rowId);
                     }
 

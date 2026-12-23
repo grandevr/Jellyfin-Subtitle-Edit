@@ -432,7 +432,8 @@ test('undoSaved stages the old text of a saved edit, and refuses when the line c
 
 test('keepUnapplied keeps text that cannot be staged as a failed row that is not saved', () => {
     const m = model();
-    const kept = m.keepUnapplied(FILE[1], 'Bad\n\ntext', null, 'Not applied yet: empty line');
+    const kept = m.keepUnapplied(FILE[1], 'Bad\n\ntext', null, 'empty line');
+    assert.equal(m.snapshot()[0].message, 'Not applied yet: empty line');
     assert.equal(kept.status, 'failed');
     assert.equal(kept.newText, 'Bad\n\ntext');
     assert.equal(kept.oldText, 'Two');
@@ -480,8 +481,8 @@ test('a draft with kept text that still cannot be staged comes back failed, with
     const summary = fresh.restore(draft, FILE, 'hash-1');
     assert.equal(summary.failed.length, 2);
     const rows = fresh.snapshot();
-    assert.match(rows[0].message, /empty lines/);
-    assert.match(rows[1].message, /end of the video/);
+    assert.match(rows[0].message, /^Not applied yet: .*empty lines/);
+    assert.match(rows[1].message, /^Not applied yet: .*end of the video/);
     assert.equal(fresh.prepareSave(), null);
 });
 

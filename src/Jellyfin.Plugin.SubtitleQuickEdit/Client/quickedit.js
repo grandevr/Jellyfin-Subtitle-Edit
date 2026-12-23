@@ -1152,7 +1152,7 @@
             return Boolean(result.row || result.removed);
         }
 
-        model.keepUnapplied(cue, text, times, 'Not applied yet: ' + (result.errors ? result.errors[0].message : result.error.message));
+        model.keepUnapplied(cue, text, times, result.errors ? result.errors[0].message : result.error.message);
         return true;
     }
 
@@ -1193,7 +1193,7 @@
 
         const result = form.clientId ? model.updateAdd(form.clientId, line) : model.stageAdd(line);
         if (!result.ok) {
-            model.keepUnappliedAdd(form.clientId, line, init || line, 'Not applied yet: ' + result.errors[0].message);
+            model.keepUnappliedAdd(form.clientId, line, init || line, result.errors[0].message);
         }
 
         return kept + 1;
