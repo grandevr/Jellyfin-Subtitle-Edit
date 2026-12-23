@@ -264,7 +264,8 @@
             return { ok: false, error: { code: 'TextNotText', message: 'The text must be a string.' } };
         }
 
-        const text = normalizeText(value);
+        // In ASS a typed \N is the file's own line break, so it is one (the server does the same).
+        const text = format === 'ass' ? normalizeText(value).replace(/\\N/g, '\n') : normalizeText(value);
         if (text.length === 0) {
             return { ok: false, error: { code: 'TextEmpty', message: 'A line must keep at least one character.' } };
         }
@@ -604,6 +605,65 @@
             return Object.assign({}, line, { startMs: round(line.startMs), endMs: round(line.endMs) });
         }
 
+        /**
+         * Keeps text typed into a line's box that could not be staged (the panel closed, or another line was shown),
+         * so it is not lost: the line's row holds it as 'failed' with the reason, and it is not saved until it is fixed.
+         * times ({ startMs, endMs }, optional) are kept too when both are numbers. Returns the row.
+         */
+        keepUnapplied(cue, text, times, message) {
+            let row = this.rows.find(function (r) {
+                return r.status !== 'saved' && r.type === 'edit' && r.cueIndex === cue.index;
+            });
+            if (!row) {
+                this.editSeq++;
+                row = {
+                    rowId: 'e' + this.editSeq,
+                    type: 'edit',
+                    cueIndex: cue.index,
+                    start: cue.start,
+                    end: cue.end,
+                    oldText: normalizeText(cue.text),
+                    newStart: null,
+                    newEnd: null,
+                };
+                this.rows.push(row);
+            }
+
+            row.newText = normalizeText(String(text));
+            if (times && typeof times.startMs === 'number' && isFinite(times.startMs) &&
+                typeof times.endMs === 'number' && isFinite(times.endMs)) {
+                row.newStart = roundTime(times.startMs, this.format);
+                row.newEnd = roundTime(times.endMs, this.format);
+            }
+
+            row.status = 'failed';
+            row.message = message;
+            return copyRow(row);
+        }
+
+        /**
+         * Like keepUnapplied, for a new line's form: the line is kept as a 'failed' new line. A time that does not parse
+         * is replaced by fallback's (the times the form opened with). Returns the row.
+         */
+        keepUnappliedAdd(clientId, line, fallback, message) {
+            const ok = function (ms) {
+                return typeof ms === 'number' && isFinite(ms);
+            };
+            let row = clientId ? this.findRow(clientId) : null;
+            if (!row || row.type !== 'add' || row.status === 'saved') {
+                const id = this.makeClientId();
+                row = { rowId: id, type: 'add', clientId: id, position: null };
+                this.rows.push(row);
+            }
+
+            row.startMs = roundTime(ok(line.startMs) ? line.startMs : fallback.startMs, this.format);
+            row.endMs = roundTime(ok(line.endMs) ? line.endMs : fallback.endMs, this.format);
+            row.text = normalizeText(String(line.text));
+            row.status = 'failed';
+            row.message = message;
+            return copyRow(row);
+        }
+
         makeClientId() {
             this.addSeq++;
             return this.newClientId ? this.newClientId(this.addSeq) : 'n' + this.addSeq;
@@ -932,7 +992,19 @@
                 const row = copyRow(stored);
                 if (row.type === 'edit' && typeof row.cueIndex === 'number' && typeof row.oldText === 'string' && typeof row.newText === 'string') {
                     const found = locateStaged(row, self.cues);
-                    if (found) {
+                    const text = validateCueText(row.newText, self.format);
+                    const timeErrors = found && timesChanged(row)
+                        ? validateTimes(row.newStart, row.newEnd, row.newEnd === found.end ? null : self.runtimeMs, 'A line')
+                        : [];
+                    if (found && (!text.ok || timeErrors.length > 0)) {
+                        // Typed text that could not be staged, kept so it was not lost: it still needs fixing.
+                        row.cueIndex = found.index;
+                        row.start = found.start;
+                        row.end = found.end;
+                        row.status = 'failed';
+                        row.message = text.ok ? timeErrors[0].message : text.error.message;
+                        summary.failed.push(row.rowId);
+                    } else if (found) {
                         row.cueIndex = found.index;
                         row.start = found.start;
                         row.end = found.end;

@@ -9,8 +9,14 @@ version's changelog.
 - Fix: a plain-English subtitle file (only ASCII letters, no byte-order mark) can now take a typographic apostrophe
   (’, which phone keyboards type), an accented letter and similar. Such a save used to be refused with "would be read
   in a different encoding"; now the file gets a UTF-8 byte-order mark so Jellyfin keeps reading it correctly.
+- Fix: text typed into a line but not applied is no longer lost when the panel closes (Escape, the next episode)
+  or another line is shown. It is staged like Apply would, and text that cannot be staged yet (an empty line, say)
+  stays in the list of changes as "failed" with the reason, kept in the browser with the other unsaved changes.
+  Clicking it shows the line with the text and the error, ready to fix.
 - Fix: Save no longer goes ahead when one of the text boxes has an error. Before, the other changes were saved and
   the refused text was lost.
+- Fix: in ASS files, typing \N in a line is a line break, as ASS itself reads it. Before, the save failed with a
+  server error.
 - Fix: in ASS files, new times are staged rounded to the 10 ms the file keeps, so "Undo" on a saved timing change
   works and the list shows the times that are written.
 - Fix: the last line of a subtitle that ends a little after the video (common, as the runtime is rounded) can get a

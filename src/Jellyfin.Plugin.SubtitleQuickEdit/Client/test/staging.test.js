@@ -427,3 +427,68 @@ test('undoSaved stages the old text of a saved edit, and refuses when the line c
     assert.equal(m.undoSaved('e1').ok, false);
     assert.equal(m.undoSaved('nope').ok, false);
 });
+
+// ---- typed text that was not applied is kept ----------------------------------------------------------------
+
+test('keepUnapplied keeps text that cannot be staged as a failed row that is not saved', () => {
+    const m = model();
+    const kept = m.keepUnapplied(FILE[1], 'Bad\n\ntext', null, 'Not applied yet: empty line');
+    assert.equal(kept.status, 'failed');
+    assert.equal(kept.newText, 'Bad\n\ntext');
+    assert.equal(kept.oldText, 'Two');
+    assert.equal(m.hasUnsaved(), true);
+    assert.equal(m.prepareSave(), null);
+    const fixed = m.stageEdit(FILE[1], 'Two fixed');
+    assert.equal(fixed.row.rowId, kept.rowId);
+    assert.equal(fixed.row.status, 'staged');
+});
+
+test('keepUnapplied replaces the text of a staged row and keeps usable times', () => {
+    const m = model();
+    m.stageEdit(FILE[0], 'One fixed');
+    const kept = m.keepUnapplied(FILE[0], '', { startMs: 100, endMs: 1900 }, 'Not applied yet');
+    assert.equal(m.snapshot().length, 1);
+    assert.equal(kept.newText, '');
+    assert.equal(kept.newStart, 100);
+    assert.equal(kept.newEnd, 1900);
+    const noTimes = m.keepUnapplied(FILE[2], '', { startMs: null, endMs: 5000 }, 'x');
+    assert.equal(noTimes.newStart, null);
+});
+
+test('keepUnappliedAdd keeps a new line, with the form\'s opening times for a time that does not parse', () => {
+    const m = model();
+    const kept = m.keepUnappliedAdd(null, { startMs: null, endMs: 9000, text: 'A\n\nB' }, { startMs: 8000, endMs: 8500 }, 'Not applied yet');
+    assert.equal(kept.type, 'add');
+    assert.equal(kept.status, 'failed');
+    assert.equal(kept.startMs, 8000);
+    assert.equal(kept.endMs, 9000);
+    const fixed = m.updateAdd(kept.clientId, { startMs: 8000, endMs: 9000, text: 'A B' });
+    assert.equal(fixed.ok, true);
+    assert.equal(fixed.row.status, 'staged');
+    const again = m.keepUnappliedAdd(kept.clientId, { startMs: 8000, endMs: 8010, text: 'A B' }, { startMs: 8000, endMs: 9000 }, 'too short');
+    assert.equal(again.rowId, kept.rowId);
+    assert.equal(m.snapshot().length, 1);
+});
+
+test('a draft with kept text that still cannot be staged comes back failed, with the reason', () => {
+    const m = model();
+    m.keepUnapplied(FILE[1], 'Bad\n\ntext', null, 'Not applied yet');
+    m.stageEdit(FILE[2], 'Three', { startMs: 4000, endMs: 70000 }); // refused: after the runtime
+    m.keepUnapplied(FILE[2], 'Three', { startMs: 4000, endMs: 70000 }, 'Not applied yet');
+    const draft = JSON.parse(JSON.stringify(m.serialize()));
+    const fresh = new L.StagingModel({ runtimeMs: 60000 });
+    const summary = fresh.restore(draft, FILE, 'hash-1');
+    assert.equal(summary.failed.length, 2);
+    const rows = fresh.snapshot();
+    assert.match(rows[0].message, /empty lines/);
+    assert.match(rows[1].message, /end of the video/);
+    assert.equal(fresh.prepareSave(), null);
+});
+
+test('in ASS a typed \\N is a line break, like the server reads it', () => {
+    assert.deepEqual(L.validateCueText('One\\Ntwo', 'ass'), { ok: true, text: 'One\ntwo' });
+    assert.deepEqual(L.validateCueText('One\\Ntwo', 'srt'), { ok: true, text: 'One\\Ntwo' });
+    const m = new L.StagingModel({ format: 'ass' });
+    m.setCues(FILE, 'hash-1', 60000);
+    assert.equal(m.stageEdit(FILE[0], 'A\\Nb').row.newText, 'A\nb');
+});

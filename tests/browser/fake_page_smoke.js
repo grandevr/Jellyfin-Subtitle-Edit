@@ -413,6 +413,34 @@ const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><bod
   await p.focus('.sqe-cue-text');
   await p.keyboard.press('Escape');
   checks['Esc closed the panel'] = !(await p.$('.sqe-panel'));
+
+  // Typed but not applied is never lost: Esc stages it, and text that cannot be staged stays in the list as failed.
+  await openPanel();
+  await p.fill('.sqe-cue-text', 'Typed then Esc');
+  await p.keyboard.press('Escape');
+  checks['Esc with typed text closes and says the text was kept'] = !(await p.$('.sqe-panel')) &&
+    (await p.$eval('.sqe-toast', (e) => e.textContent).catch(() => '')).indexOf('Kept what you typed') === 0;
+  await openPanel();
+  checks['text kept by Esc is staged and back in its box'] = (await rows()).some((r) => r.endsWith('|Typed then Esc|staged')) &&
+    (await p.$eval('.sqe-cue-text', (e) => e.value)) === 'Typed then Esc';
+  await p.fill('.sqe-cue-text', 'Bad\n\ntext');
+  await p.click('.sqe-next');
+  const keptRows = await rows();
+  checks['text that cannot be staged stays in the list as failed, with the reason'] = keptRows.some((r) => r.endsWith('|Bad\n\ntext|failed')) &&
+    (await p.$eval('.sqe-change-failed .sqe-change-message', (e) => e.textContent)).indexOf('Not applied yet') === 0 &&
+    (await status()).indexOf('Kept what you typed on 1 line') === 0;
+  await p.click('.sqe-change-failed');
+  checks['clicking the failed row shows the line with the kept text and its error'] =
+    (await p.$eval('.sqe-cue-text', (e) => e.value)) === 'Bad\n\ntext' &&
+    (await p.$eval('.sqe-cue .sqe-field-error', (e) => !e.hidden && e.textContent.indexOf('empty lines') > 0));
+  await p.focus('.sqe-cue-text');
+  await p.keyboard.press('Control+s');
+  checks['Ctrl+S while a box has an error saves nothing and keeps the text'] = (await rows()).some((r) => r.endsWith('|Bad\n\ntext|failed')) &&
+    (await p.$eval('.sqe-cue-text', (e) => e.value)) === 'Bad\n\ntext' && (await status()).indexOf('Saved') < 0;
+  info.keptRows = keptRows;
+  await p.click('.sqe-change-failed .sqe-undo');
+  await p.focus('.sqe-cue-text');
+  await p.keyboard.press('Escape');
   // Subtitles off and on again by the player itself (no menu click, no DOM change): the button follows the text track.
   // An admin keeps the button with subtitles off (to start a new track); its label says so.
   const setMode = (page, m) => page.evaluate((mode) => { Array.from(document.querySelector('video').textTracks).find((t) => t.label === 'manualTrack').mode = mode; }, m);

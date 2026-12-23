@@ -599,6 +599,8 @@
         };
     }
 
+    const STYLE_ONLY = 'A line must keep some text besides its style tags.';
+
     const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e]/g;
 
     function editFor(src, cue) {
@@ -1076,7 +1078,8 @@
             text.setAttribute('aria-label', 'Text of line ' + cue.index);
             item.sqeParts = parts;
             const error = el('p', 'sqe-field-error');
-            error.hidden = true;
+            error.hidden = !(row && row.status === 'failed' && row.message);
+            error.textContent = error.hidden ? '' : row.message;
             item.appendChild(heading);
             item.appendChild(text);
             if (cue.readOnly) {
@@ -1138,11 +1141,122 @@
         return start + Math.min(SEEK_INSIDE_MS, Math.max(0, (end - start) / 2));
     }
 
-    /** Shows a cue: seeks just inside it and shows every line on screen at that moment (overlaps included). */
-    function showCue(cue) {
+    // Stages a line's typed text, or keeps it as a failed row when it cannot be staged. True when the list changed.
+    function keepLine(model, cue, text, times, styledOnly) {
+        const result = styledOnly
+            ? { ok: false, errors: [{ message: STYLE_ONLY }] }
+            : model.stageEdit(cue, text, times || undefined);
+        if (result.ok) {
+            return Boolean(result.row || result.removed);
+        }
+
+        model.keepUnapplied(cue, text, times, 'Not applied yet: ' + (result.errors ? result.errors[0].message : result.error.message));
+        return true;
+    }
+
+    // keepTyped for an open form: an existing line's times and text (and the other boxes it hid), or a new line.
+    function keepTypedForm(panel) {
+        const form = panel.form;
+        const model = panel.model;
+        const line = readForm();
+        const init = form.initial;
+        let kept = 0;
+        if (form.cue) {
+            Object.keys(form.pending || {}).forEach(function (key) {
+                const index = Number(key);
+                const cue = panel.shown.filter(function (c) {
+                    return c.index === index;
+                })[0];
+                const row = cue && index !== form.cue.index ? stagedRowFor(model, cue) : null;
+                if (cue && index !== form.cue.index && !cue.readOnly &&
+                    L.normalizeText(form.pending[key]) !== (row ? row.newText : L.normalizeText(cue.text)) &&
+                    keepLine(model, cue, form.pending[key], null, false)) {
+                    kept++;
+                }
+            });
+        }
+
+        if (init && line.startMs === init.startMs && line.endMs === init.endMs && line.text === init.text) {
+            return kept;
+        }
+
+        if (form.cue) {
+            const styledOnly = Boolean(form.parts && (form.parts.prefix || form.parts.suffix) && L.normalizeText(form.text.value).trim().length === 0);
+            return kept + (keepLine(model, form.cue, line.text, { startMs: line.startMs, endMs: line.endMs }, styledOnly) ? 1 : 0);
+        }
+
+        if (!form.clientId && form.text.value.trim() === '') {
+            return kept; // an empty new line: nothing typed worth keeping
+        }
+
+        const result = form.clientId ? model.updateAdd(form.clientId, line) : model.stageAdd(line);
+        if (!result.ok) {
+            model.keepUnappliedAdd(form.clientId, line, init || line, 'Not applied yet: ' + result.errors[0].message);
+        }
+
+        return kept + 1;
+    }
+
+    /**
+     * Keeps what was typed but not applied before the boxes or the form go away (another line shown, the changes list
+     * clicked, the panel closed by Escape or by the next episode): changes that pass the checks are staged, and the
+     * rest stay in the changes list as failed rows with the reason, so nothing typed is lost. Both are saved in the
+     * browser with the other unsaved changes. Returns how many lines it kept.
+     */
+    function keepTyped() {
+        const panel = state.panel;
+        if (!panel || !panel.model || !panel.loaded) {
+            return 0;
+        }
+
+        let kept = 0;
+        if (panel.form) {
+            kept = keepTypedForm(panel);
+        } else {
+            panel.cues.querySelectorAll('.sqe-cue').forEach(function (item) {
+                const index = Number(item.getAttribute('data-cue-index'));
+                const cue = panel.shown.filter(function (c) {
+                    return c.index === index;
+                })[0];
+                if (!cue || cue.readOnly) {
+                    return;
+                }
+
+                const value = boxText(item);
+                const row = stagedRowFor(panel.model, cue);
+                if (L.normalizeText(value) === (row ? row.newText : L.normalizeText(cue.text))) {
+                    return;
+                }
+
+                const parts = item.sqeParts;
+                const styledOnly = Boolean(parts && (parts.prefix || parts.suffix) && L.normalizeText(item.querySelector('textarea').value).trim().length === 0);
+                if (keepLine(panel.model, cue, value, null, styledOnly)) {
+                    kept++;
+                }
+            });
+        }
+
+        if (kept > 0) {
+            persist(panel.target, panel.model);
+            renderChanges();
+        }
+
+        return kept;
+    }
+
+    function keptNote(kept) {
+        return kept > 0 ? 'Kept what you typed on ' + kept + ' line' + (kept === 1 ? '' : 's') + ' (see the list of changes).' : '';
+    }
+
+    /**
+     * Shows a cue: seeks just inside it and shows every line on screen at that moment (overlaps included). What was
+     * typed in the boxes shown so far is kept first, unless the caller already did (kept is then its count).
+     */
+    function showCue(cue, alreadyKept) {
+        const kept = typeof alreadyKept === 'number' ? alreadyKept : keepTyped();
         const at = insideLine(cue.start, cue.end);
         seekTo(at);
-        renderCues(L.cueForTime(state.panel.loaded.cues, at), '');
+        renderCues(L.cueForTime(state.panel.loaded.cues, at), keptNote(kept));
     }
 
     function step(direction) {
@@ -1186,7 +1300,7 @@
 
             const parts = item.sqeParts;
             const result = parts && (parts.prefix || parts.suffix) && L.normalizeText(text.value).trim().length === 0
-                ? { ok: false, error: { message: 'A line must keep some text besides its style tags.' } }
+                ? { ok: false, error: { message: STYLE_ONLY } }
                 : panel.model.stageEdit(cue, value);
             if (!result.ok) {
                 error.textContent = result.error.message;
@@ -1308,6 +1422,13 @@
             return;
         }
 
+        if (!cue) {
+            keepTyped(); // the form replaces the boxes (or another form)
+            if (row) {
+                row = Object.assign({}, panel.model.findRow(row.rowId) || row); // keepTyped may have just updated it
+            }
+        }
+
         stopPreview();
         let line;
         let staged = null;
@@ -1395,6 +1516,7 @@
             showStatus(row ? 'Change the times or the text, then Apply.' : 'Set the times and type the text, then Apply.');
         }
 
+        form.initial = readForm();
         updateFormWarning();
         (cue ? form.end : text).focus();
     }
@@ -1435,7 +1557,7 @@
     function applyLineForm(form, line) {
         const panel = state.panel;
         const result = form.parts && (form.parts.prefix || form.parts.suffix) && L.normalizeText(form.text.value).trim().length === 0
-            ? { ok: false, errors: [{ field: 'text', message: 'A line must keep some text besides its style tags.' }] }
+            ? { ok: false, errors: [{ field: 'text', message: STYLE_ONLY }] }
             : panel.model.stageEdit(form.cue, line.text, { startMs: line.startMs, endMs: line.endMs });
         if (!result.ok) {
             result.errors.forEach(function (e) {
@@ -1556,6 +1678,7 @@
         if (row.status !== 'saved') {
             const undo = button('sqe-undo', 'Undo', 'Drop this change', function (e) {
                 e.stopPropagation();
+                keepTyped(); // the boxes are shown again: keep what was typed in the others
                 state.panel.model.undo(row.rowId);
                 persist(state.panel.target, state.panel.model);
                 renderChanges();
@@ -1566,6 +1689,7 @@
             const undoSaved = button('sqe-undo-saved', 'Undo', 'Stage the old text and times again (Save writes them)', function (e) {
                 e.stopPropagation();
                 const panel = state.panel;
+                const kept = keepTyped(); // before the model changes, so the boxes are compared with what they showed
                 const result = panel.model.undoSaved(row.rowId);
                 if (!result.ok) {
                     showStatus(result.error, true);
@@ -1578,7 +1702,7 @@
                     return c.index === row.cueIndex;
                 })[0];
                 if (cue) {
-                    showCue(cue);
+                    showCue(cue, kept);
                 }
 
                 showStatus(stagedNote(retimed ? 'The old text and times are staged' : 'The old text is staged'));
@@ -1608,8 +1732,9 @@
             if (cue) {
                 showCue(cue);
             } else {
+                const kept = keepTyped();
                 seekTo(at);
-                renderCues(L.cueForTime(panel.loaded.cues, at), '');
+                renderCues(L.cueForTime(panel.loaded.cues, at), keptNote(kept));
             }
         });
         return item;
@@ -1723,8 +1848,13 @@
                 model.setCues(loaded.cues, loaded.hash);
                 if (state.panel === panel) {
                     setBusy(false);
+                    const open = model.snapshot().filter(function (r) {
+                        return r.status === 'failed';
+                    }).length;
                     reshow('Saved ' + prepared.rowIds.length + ' change' + (prepared.rowIds.length === 1 ? '' : 's') + '.' +
-                        (subtitleRenderer() === 'none' ? ' Reload subtitles shows it in the player.' : ''));
+                        (subtitleRenderer() === 'none' ? ' Reload subtitles shows it in the player.' : '') +
+                        (open > 0 ? ' ' + open + ' change' + (open === 1 ? '' : 's') + ' in the list still need' + (open === 1 ? 's' : '') +
+                            ' fixing: click one to fix it.' : ''));
                 }
             });
         }, function (err) {
@@ -2260,6 +2390,11 @@
     function closePanel() {
         if (!state.panel) {
             return;
+        }
+
+        const kept = state.panel.busy ? 0 : keepTyped();
+        if (kept > 0) {
+            toast('Kept what you typed on ' + kept + ' line' + (kept === 1 ? '' : 's') + '. It is in the list of changes when you open the editor again.');
         }
 
         if (state.panel.model) {

@@ -164,13 +164,14 @@ internal static class AssEditor
     /// <summary>
     /// Normalizes line breaks and checks that text is something a Text field can hold: not empty and no control
     /// characters. Empty lines are allowed (<c>\N\N</c> is common in ASS); commas are fine, as Text is the last field.
+    /// A typed <c>\N</c> is ASS's own line break, so it becomes one: in the file the two are the same bytes.
     /// </summary>
     /// <param name="value">The text.</param>
     /// <param name="cuePosition">The cue position for messages, if any.</param>
     /// <returns>The text with <c>\n</c> breaks.</returns>
     internal static string NormalizeAndValidateText(string value, int? cuePosition)
     {
-        string text = SubtitleText.NormalizeBreaks(value);
+        string text = AssDocument.FromField(SubtitleText.NormalizeBreaks(value));
         if (text.Length == 0)
         {
             throw new SubtitleEditException(SubtitleEditError.InvalidEdit, "A cue must keep at least one character.", cuePosition);
