@@ -4,6 +4,12 @@ Jellyfin shows versions with four numbers; the plugin's folder is named after it
 Release workflow copies the section of the version it releases (rename "Unreleased" to the version when bumping it) into `manifest.json`, so Jellyfin shows it as the
 version's changelog.
 
+## Unreleased
+
+- New: the editor panel follows the Jellyfin theme. Its colours come from the display theme the user picked
+  (including the light themes), and its buttons and text boxes are Jellyfin's own, so the server's Custom CSS
+  (Dashboard > Branding) changes their colours, corners and fonts like it does everywhere else in Jellyfin.
+
 ## 1.4.0.0
 
 - New: start a new subtitle track from scratch. For users who may save directly, the edit button is always in the

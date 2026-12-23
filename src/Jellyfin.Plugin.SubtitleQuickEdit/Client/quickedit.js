@@ -420,7 +420,7 @@
     }
 
     function makeButton(floating) {
-        const button = el('button', floating ? 'sqe-edit-button sqe-floating' : 'sqe-edit-button autoSize paper-icon-button-light');
+        const button = el('button', floating ? 'sqe-edit-button sqe-floating fab' : 'sqe-edit-button autoSize paper-icon-button-light');
         button.type = 'button';
         labelButton(button);
         const icon = el('span', floating ? 'material-icons edit' : 'xlargePaperIconButton material-icons edit');
@@ -830,7 +830,9 @@
     }
 
     function button(className, text, title, onClick) {
-        const b = el('button', 'sqe-button ' + className, text);
+        // jellyfin-web's own button classes, so the theme and the server's Custom CSS style these buttons like its own.
+        const themed = /(^| )sqe-primary( |$)/.test(className) ? ' button-submit emby-button' : ' raised emby-button';
+        const b = el('button', 'sqe-button ' + className + themed, text);
         b.type = 'button';
         if (title) {
             b.title = title;
@@ -847,7 +849,7 @@
         root.setAttribute('aria-label', 'Subtitle Editor');
         const header = el('header', 'sqe-header');
         const title = el('h2', 'sqe-title', submitting ? 'Suggest a subtitle fix' : 'Edit subtitle line');
-        const close = el('button', 'sqe-close', '×');
+        const close = el('button', 'sqe-close paper-icon-button-light', '×');
         close.type = 'button';
         close.title = 'Close (Esc)';
         close.setAttribute('aria-label', 'Close');
@@ -893,7 +895,7 @@
                 'Send the staged changes to an admin, who decides whether they go into the file (Ctrl+S)', function () {
                     submitChanges();
                 }));
-            note = el('textarea', 'sqe-note');
+            note = el('textarea', 'sqe-note emby-textarea');
             note.rows = 2;
             note.maxLength = (state.me && state.me.maxNoteLength) || 500;
             note.placeholder = 'Note for the admin (optional)';
@@ -1070,7 +1072,7 @@
                 heading.appendChild(styled);
             }
 
-            const text = el('textarea', 'sqe-cue-text');
+            const text = el('textarea', 'sqe-cue-text emby-textarea');
             text.value = parts.body;
             text.rows = Math.max(2, parts.body.split('\n').length);
             text.setAttribute('aria-label', 'Text of line ' + cue.index);
@@ -1256,7 +1258,7 @@
     /** A time field with its "Set to now" and -100 ms / +100 ms buttons. */
     function timeField(form, key, label, ms) {
         const wrap = el('div', 'sqe-field');
-        const input = el('input', 'sqe-time sqe-' + key);
+        const input = el('input', 'sqe-time sqe-' + key + ' emby-input');
         input.type = 'text';
         input.id = 'sqe-new-' + key;
         input.value = L.formatTime(ms);
@@ -1350,7 +1352,7 @@
         item.appendChild(timeField(form, 'start', 'Start', line.startMs));
         item.appendChild(timeField(form, 'end', 'End', line.endMs));
         const textWrap = el('div', 'sqe-field');
-        const text = el('textarea', 'sqe-cue-text sqe-new-text');
+        const text = el('textarea', 'sqe-cue-text sqe-new-text emby-textarea');
         text.id = 'sqe-new-text';
         text.value = parts.body;
         text.rows = Math.max(2, parts.body.split('\n').length);
@@ -2559,7 +2561,7 @@
             'file next to the video. Nothing is written before that, and the video itself is not changed.'));
         const field = el('div', 'sqe-field');
         const caption = el('label', 'sqe-label', 'Language');
-        const select = el('select', 'sqe-new-language');
+        const select = el('select', 'sqe-new-language emby-select emby-select-withcolor');
         select.id = 'sqe-new-language';
         caption.htmlFor = select.id;
         function addOption(code) {
