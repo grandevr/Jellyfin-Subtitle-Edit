@@ -193,6 +193,26 @@ setTimeout(() => {
 }, 800);`;
 const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><body><script>${script}</script><script>${fake}</script></body></html>`;
 
+// jellyfin-web's theme as the plugin meets it: palette variables on <html data-theme>, the base rules for its button
+// and text box classes (copied in short from jellyfin-web 12.4), and a server Custom CSS that rounds them and recolours
+// the theme. The plugin's stylesheet comes last, as the File Transformation link at the end of <body> does.
+const jellyfinTheme = `
+[data-theme="custom"] { --jf-palette-background-paper: #2a1f3d; --jf-palette-text-primary: #fff0f5;
+  --jf-palette-text-secondary: rgba(255, 240, 245, 0.75); --jf-palette-divider: rgba(255, 255, 255, 0.2);
+  --jf-palette-primary-main: #e0559b; --jf-palette-primary-mainChannel: 224 85 155; --jf-palette-primary-contrastText: #000;
+  --jf-palette-secondary-main: #f7a8d0; --jf-palette-Button-inheritContainedBg: #4a3866; --jf-card-borderRadius: 12px; }
+.emby-button { display: inline-flex; margin: 0.3em; padding: 0.9em 1em; border: 0; border-radius: 0.2em; outline: none !important; font-weight: 600; }
+.raised { background: var(--jf-palette-Button-inheritContainedBg, #424242); color: var(--jf-palette-text-secondary, rgba(255,255,255,0.7)); }
+.button-submit { background: var(--jf-palette-primary-main, #00a4dc); color: var(--jf-palette-primary-contrastText, rgba(0,0,0,0.87)); }
+.emby-textarea, .emby-input { display: block; width: 100%; outline: none !important; font-size: 110%; padding: 0.35em 0.25em;
+  background: rgba(255,255,255,0.09); border: 0.16em solid rgba(255,255,255,0.09); border-radius: 0.2em; color: inherit; }
+.paper-icon-button-light { display: inline-flex; margin: 0 0.29em; padding: 0.556em; border: 0; border-radius: 50%; background: transparent; color: inherit; outline: none !important; }
+/* the Custom CSS */
+.raised, .button-submit { border-radius: 2em; }
+.emby-textarea, .emby-input { border-radius: 1em; }
+`;
+const themedHtml = `<html data-theme="custom"><head><meta charset="utf-8"><style>${jellyfinTheme}</style></head><body><script>${script}</script><script>${fake}</script><style>${css}</style></body></html>`;
+
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage();
@@ -222,7 +242,7 @@ const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><bod
   checks['admin: the panel links to the 2 submissions waiting for review'] =
     (await p.$eval('.sqe-pending', (a) => !a.hidden && a.textContent)) === '2 submissions are waiting for your review';
   checks['admin: no Submit button or note box'] = !(await p.$('.sqe-submit')) && !(await p.$('.sqe-note'));
-  checks['the text box has focus'] = (await p.evaluate(() => document.activeElement.className)) === 'sqe-cue-text';
+  checks['the text box has focus'] = await p.evaluate(() => document.activeElement.classList.contains('sqe-cue-text'));
   checks['srt: no "Show style tags" toggle'] = await p.$eval('.sqe-tags', (e) => e.hidden && e.offsetParent === null);
   await p.keyboard.type(' f k');
   await p.keyboard.press('ArrowLeft');
@@ -820,6 +840,39 @@ const html = `<html><head><meta charset="utf-8"><style>${css}</style></head><bod
   await mf.waitForTimeout(3000);
   checks['rights check: not asked again once answered'] = (await mf.evaluate(() => window.fakeMeAsked)) === 3;
   await mf.close();
+
+  // The theme: the panel takes jellyfin-web's colours and the Custom CSS shapes.
+  const th = await b.newPage();
+  await th.route(ORIGIN + '/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: themedHtml }));
+  th.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
+  await th.goto(ORIGIN + '/web/index.html');
+  await th.waitForSelector('.sqe-edit-button', { timeout: 8000 });
+  await th.click('.sqe-edit-button');
+  await th.waitForSelector('.sqe-cue-text', { timeout: 5000 });
+  const look = await th.evaluate(() => {
+    const cs = (sel) => getComputedStyle(document.querySelector(sel));
+    return {
+      panelBg: cs('.sqe-panel').backgroundColor, panelFg: cs('.sqe-panel').color,
+      applyBg: cs('.sqe-apply').backgroundColor, applyRadius: cs('.sqe-apply').borderTopLeftRadius, applyMargin: cs('.sqe-apply').marginTop,
+      saveBg: cs('.sqe-save').backgroundColor, saveFg: cs('.sqe-save').color,
+      textRadius: cs('.sqe-cue-text').borderTopLeftRadius, textSize: cs('.sqe-cue-text').fontSize, panelSize: cs('.sqe-panel').fontSize
+    };
+  });
+  info.theme = look;
+  checks['theme: the panel uses the theme\'s paper and text colours'] = look.panelBg === 'rgb(42, 31, 61)' && look.panelFg === 'rgb(255, 240, 245)';
+  checks['theme: Apply is a jellyfin raised button, rounded by the Custom CSS'] = look.applyBg === 'rgb(74, 56, 102)' && look.applyRadius === '30px' && look.applyMargin === '0px';
+  checks['theme: Save is jellyfin\'s submit button in the theme colour'] = look.saveBg === 'rgb(224, 85, 155)' && look.saveFg === 'rgb(0, 0, 0)';
+  checks['theme: the text box is rounded by the Custom CSS and keeps the panel font size'] = look.textRadius === '15px' && look.textSize === look.panelSize;
+  await th.focus('.sqe-apply');
+  await th.keyboard.press('Shift+Tab');
+  await th.keyboard.press('Tab');
+  checks['theme: a keyboard-focused button still shows a focus ring'] = await th.evaluate(() =>
+    document.activeElement.classList.contains('sqe-apply') && getComputedStyle(document.activeElement).boxShadow.indexOf('247, 168, 208') >= 0);
+  if (process.env.SQE_SHOTS) {
+    await th.setViewportSize({ width: 1100, height: 760 });
+    await th.screenshot({ path: process.env.SQE_SHOTS + '/theme-custom.png' });
+  }
+  await th.close();
 
   checks['no errors in the console'] = logs.every((l) => !/^(error|pageerror)/.test(l));
 
