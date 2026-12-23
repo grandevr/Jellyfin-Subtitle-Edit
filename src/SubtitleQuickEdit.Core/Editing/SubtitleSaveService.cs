@@ -94,7 +94,7 @@ public sealed class SubtitleSaveService
         byte[] current;
         try
         {
-            current = File.ReadAllBytes(request.Path);
+            current = SafeFileWriter.ReadWhole(request.Path);
         }
         catch (IOException ex)
         {

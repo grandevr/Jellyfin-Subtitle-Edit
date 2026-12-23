@@ -25,6 +25,9 @@ version's changelog.
 - Fix: the last line of a subtitle that ends a little after the video (common, as the runtime is rounded) can get a
   new start time; only moving its end past the video is refused.
 - Fix: the list of changes shows the right line number for a new line after a later save added a line before it.
+- Fix: when several people save the same subtitle at once and its file has to be copied over in place (its owner
+  cannot be matched), the others now get the usual "the file changed" answer instead of "the file is empty". Reading
+  a subtitle waits until a save of it has finished.
 - Fix: a video whose runtime Jellyfin reports as 0 no longer refuses every new line as "after the end of the video".
 
 ## 1.4.0.0
