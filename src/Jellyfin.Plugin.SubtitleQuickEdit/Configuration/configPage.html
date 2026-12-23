@@ -25,6 +25,14 @@
             #SubtitleQuickEditConfigPage .sqe-reason { flex: 1 1 14em; min-width: 10em; }
             #SubtitleQuickEditConfigPage .sqe-sub-result { margin: 0.6em 0 0; font-weight: 600; }
             #SubtitleQuickEditConfigPage .sqe-error { color: #ff8a80; }
+            #SubtitleQuickEditConfigPage .sqe-indent { margin-left: 1em; }
+            #SubtitleQuickEditConfigPage .sqe-backup-filter { width: 100%; max-width: 30em; margin: 0.5em 0; }
+            #SubtitleQuickEditConfigPage .sqe-backup-group > summary { cursor: pointer; }
+            #SubtitleQuickEditConfigPage .sqe-backup-group > summary .sqe-sub-title { display: inline; }
+            #SubtitleQuickEditConfigPage .sqe-backup { display: flex; gap: 0.7em; align-items: center; flex-wrap: wrap; margin: 0.6em 0; padding-top: 0.6em; border-top: 1px solid rgba(128, 128, 128, 0.25); }
+            #SubtitleQuickEditConfigPage .sqe-backup-what { flex: 1 1 16em; }
+            #SubtitleQuickEditConfigPage .sqe-backup .emby-button { margin: 0; }
+            #SubtitleQuickEditConfigPage .sqe-same { font-size: 0.9em; font-weight: 600; }
         </style>
         <div data-role="content">
             <div class="content-primary">
@@ -64,6 +72,26 @@
                         <input id="BackupKeepLastSaves" type="number" is="emby-input" min="1" />
                         <div class="fieldDescription">Used when Backups is "Original + last N saves".</div>
                     </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="BackupAutoDelete" type="checkbox" is="emby-checkbox" />
+                            <span>Remove old backups automatically</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">Off: backups are kept until you delete them below. On: once a day (Scheduled Tasks, "Remove old subtitle backups") backups older than the days below are removed.</div>
+                    </div>
+                    <div id="SqeAutoDeleteOptions" class="sqe-indent" hidden>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="BackupMaxAgeDays">Remove backups older than (days)</label>
+                            <input id="BackupMaxAgeDays" type="number" is="emby-input" min="1" />
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="BackupAutoDeleteOriginals" type="checkbox" is="emby-checkbox" />
+                                <span>Also remove originals</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Off: only earlier versions and restore points are removed, and the original of every edited subtitle stays. On: originals, and copies of files that were replaced or deleted, are removed too once they are that old.</div>
+                        </div>
+                    </div>
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                             <span>Save</span>
@@ -91,6 +119,16 @@
                     <p class="fieldDescription">Editable copies of subtitle tracks inside a video, and new subtitle tracks started from scratch. The video and the tracks inside it are never changed. Deleting a file keeps its last content in the backups.</p>
                     <p id="SqeExtractedEmpty" class="fieldDescription" hidden>No subtitle files have been made in the editor.</p>
                     <div id="SqeExtractedList"></div>
+                </div>
+
+                <div id="SqeBackups">
+                    <div class="sqe-review-head">
+                        <h2 id="SqeBackupsTitle">Backups</h2>
+                    </div>
+                    <p class="fieldDescription">Copies of subtitle files from before they were changed. Restore puts a subtitle file back to that copy; the file as it is now is kept as a new backup first, so a restore can be undone the same way.</p>
+                    <input id="SqeBackupFilter" class="sqe-backup-filter emby-input" type="search" placeholder="Filter by title or file name" aria-label="Filter backups" hidden />
+                    <p id="SqeBackupsEmpty" class="fieldDescription" hidden>There are no backups yet.</p>
+                    <div id="SqeBackupsList"></div>
                 </div>
             </div>
         </div>
@@ -200,17 +238,27 @@
                         q('#MaxPendingSubmissionsPerUser').value = config.MaxPendingSubmissionsPerUser;
                         q('#BackupMode').value = config.BackupMode;
                         q('#BackupKeepLastSaves').value = config.BackupKeepLastSaves;
+                        q('#BackupAutoDelete').checked = Boolean(config.BackupAutoDelete);
+                        q('#BackupMaxAgeDays').value = config.BackupMaxAgeDays || 180;
+                        q('#BackupAutoDeleteOriginals').checked = Boolean(config.BackupAutoDeleteOriginals);
+                        showAutoDelete();
                         submissionsOn = Boolean(config.AllowUserSubmissions);
                         Dashboard.hideLoadingMsg();
                         loadSubmissions();
                         loadExtracted();
+                        loadBackups();
                     }, function () {
                         Dashboard.hideLoadingMsg();
                     });
                 }
 
+                function showAutoDelete() {
+                    q('#SqeAutoDeleteOptions').hidden = !q('#BackupAutoDelete').checked;
+                }
+
                 page.addEventListener('pageshow', load);
                 q('#UserEdits').addEventListener('change', showUserList);
+                q('#BackupAutoDelete').addEventListener('change', showAutoDelete);
 
                 q('#SubtitleQuickEditConfigForm').addEventListener('submit', function (e) {
                     Dashboard.showLoadingMsg();
@@ -223,6 +271,9 @@
                         config.MaxPendingSubmissionsPerUser = parseInt(q('#MaxPendingSubmissionsPerUser').value, 10);
                         config.BackupMode = q('#BackupMode').value;
                         config.BackupKeepLastSaves = parseInt(q('#BackupKeepLastSaves').value, 10);
+                        config.BackupAutoDelete = q('#BackupAutoDelete').checked;
+                        config.BackupMaxAgeDays = Math.max(1, parseInt(q('#BackupMaxAgeDays').value, 10) || 180);
+                        config.BackupAutoDeleteOriginals = q('#BackupAutoDeleteOriginals').checked;
                         ApiClient.updatePluginConfiguration(pluginUniqueId, config).then(function (result) {
                             submissionsOn = Boolean(config.AllowUserSubmissions);
                             Dashboard.processPluginConfigurationUpdateResult(result);
@@ -473,6 +524,172 @@
                         });
                     });
                 }
+
+                // ---- backups ----
+
+                var KINDS = {
+                    Original: 'Original, from before the first edit',
+                    Save: 'Earlier version, from before a save',
+                    RestorePoint: 'Restore point, from the start of an editing session or before a restore',
+                    Replaced: 'File that an editable copy replaced',
+                    Deleted: 'Deleted file that was made in the editor'
+                };
+
+                function size(bytes) {
+                    if (bytes < 1024) {
+                        return bytes + ' B';
+                    }
+
+                    return bytes < 1048576 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
+                }
+
+                // A button that only acts on a second click, like Delete file above.
+                function twoClick(label, confirmLabel, className, action) {
+                    var button = el('button', 'raised emby-button ' + className, label);
+                    button.type = 'button';
+                    button.addEventListener('click', function () {
+                        if (button.getAttribute('data-confirm') !== '1') {
+                            button.setAttribute('data-confirm', '1');
+                            button.textContent = confirmLabel;
+                            return;
+                        }
+
+                        action(button);
+                    });
+                    return button;
+                }
+
+                function download(backup, result) {
+                    ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('SubtitleQuickEdit/Backups/' + encodeURIComponent(backup.name)) }).then(function (response) {
+                        return response && typeof response.blob === 'function' ? response.blob() : new Blob([response]);
+                    }).then(function (blob) {
+                        var link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = backup.name;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+                    }, function (err) {
+                        return errorText(err).then(function (message) {
+                            showResult(result, 'Could not download it: ' + message, true);
+                        });
+                    });
+                }
+
+                function renderBackup(group, backup, groupResult) {
+                    var row = el('div', 'sqe-backup');
+                    row.setAttribute('data-backup', backup.name);
+                    var what = el('div', 'sqe-backup-what');
+                    what.appendChild(el('div', null, KINDS[backup.kind] || backup.kind));
+                    what.appendChild(el('div', 'sqe-where', new Date(backup.created).toLocaleString() + ' · ' + size(backup.size)));
+                    if (backup.sameAsCurrent) {
+                        what.appendChild(el('div', 'sqe-same', 'Same as the file now'));
+                    }
+
+                    row.appendChild(what);
+                    if (group.restorable && !backup.sameAsCurrent) {
+                        row.appendChild(twoClick('Restore', 'Click again to restore', 'button-submit sqe-restore', function (button) {
+                            button.disabled = true;
+                            post('SubtitleQuickEdit/Backups/' + encodeURIComponent(backup.name) + '/Restore', { baseHash: group.currentHash }).then(function () {
+                                loadBackups('Restored ' + (group.fileName || 'the subtitle') + ' from the backup of ' + new Date(backup.created).toLocaleString() + '. Press Reload subtitles in the player to see it.', group);
+                            }, function (err) {
+                                return errorText(err).then(function (message) {
+                                    button.disabled = false;
+                                    showResult(groupResult, 'Not restored: ' + message, true);
+                                });
+                            });
+                        }));
+                    }
+
+                    var get = el('button', 'raised emby-button sqe-download', 'Download');
+                    get.type = 'button';
+                    get.addEventListener('click', function () { download(backup, groupResult); });
+                    row.appendChild(get);
+                    row.appendChild(twoClick('Delete', 'Click again to delete', 'sqe-delete-backup', function (button) {
+                        button.disabled = true;
+                        ApiClient.ajax({ type: 'DELETE', url: ApiClient.getUrl('SubtitleQuickEdit/Backups/' + encodeURIComponent(backup.name)) }).then(function () {
+                            row.remove();
+                            showResult(groupResult, 'Deleted the backup of ' + new Date(backup.created).toLocaleString() + '.');
+                        }, function (err) {
+                            return errorText(err).then(function (message) {
+                                button.disabled = false;
+                                showResult(groupResult, 'Not deleted: ' + message, true);
+                            });
+                        });
+                    }));
+                    return row;
+                }
+
+                function renderBackupGroup(group, open) {
+                    var box = el('details', 'sqe-sub sqe-backup-group');
+                    box.setAttribute('data-group', group.key);
+                    box.open = Boolean(open);
+                    var summary = el('summary');
+                    var title = el('h3', 'sqe-sub-title');
+                    title.appendChild(document.createTextNode((group.itemName || 'An item no longer in the library') + ' · ' + (group.fileName || 'a subtitle file no longer in the library')));
+                    summary.appendChild(title);
+                    var count = group.backups.length;
+                    summary.appendChild(el('div', 'sqe-sub-meta', count + (count === 1 ? ' backup' : ' backups') +
+                        (count ? ', the newest ' + new Date(group.backups[0].created).toLocaleString() : '')));
+                    box.appendChild(summary);
+                    if (group.itemName) {
+                        var link = el('a', null, 'Open the item');
+                        link.href = '#/details?id=' + encodeURIComponent(group.itemId);
+                        box.appendChild(link);
+                    }
+
+                    if (!group.restorable) {
+                        box.appendChild(el('p', 'sqe-sub-note', (group.note || 'These backups cannot be restored here.') + ' You can still download them.'));
+                    }
+
+                    var result = el('p', 'sqe-sub-result');
+                    result.hidden = true;
+                    group.backups.forEach(function (backup) {
+                        box.appendChild(renderBackup(group, backup, result));
+                    });
+                    box.appendChild(result);
+                    box.setAttribute('data-search', ((group.itemName || '') + ' ' + (group.fileName || '')).toLowerCase());
+                    return box;
+                }
+
+                function filterBackups() {
+                    var words = q('#SqeBackupFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+                    page.querySelectorAll('#SqeBackupsList .sqe-backup-group').forEach(function (box) {
+                        var text = box.getAttribute('data-search');
+                        box.hidden = !words.every(function (w) { return text.indexOf(w) >= 0; });
+                    });
+                }
+
+                // message and its group: after a restore, the list is reloaded (hashes changed) and the message shown
+                // in that subtitle's box, which stays open.
+                function loadBackups(message, forGroup) {
+                    var list = q('#SqeBackupsList');
+                    ApiClient.getJSON(ApiClient.getUrl('SubtitleQuickEdit/Backups')).then(function (groups) {
+                        list.textContent = '';
+                        groups = groups || [];
+                        q('#SqeBackupsEmpty').hidden = groups.length > 0;
+                        q('#SqeBackupFilter').hidden = groups.length < 2;
+                        var total = groups.reduce(function (n, g) { return n + g.backups.length; }, 0);
+                        q('#SqeBackupsTitle').textContent = total ? 'Backups (' + total + ')' : 'Backups';
+                        groups.forEach(function (group) {
+                            var reopen = forGroup && group.key === forGroup.key;
+                            var box = renderBackupGroup(group, reopen);
+                            list.appendChild(box);
+                            if (reopen && message) {
+                                showResult(box.querySelector('.sqe-sub-result'), message);
+                            }
+                        });
+                        filterBackups();
+                    }, function (err) {
+                        errorText(err).then(function (text) {
+                            list.textContent = '';
+                            list.appendChild(el('p', 'sqe-error', 'Could not load the backups: ' + text));
+                        });
+                    });
+                }
+
+                q('#SqeBackupFilter').addEventListener('input', filterBackups);
 
                 q('#SqeReviewStatus').addEventListener('change', loadSubmissions);
             }());

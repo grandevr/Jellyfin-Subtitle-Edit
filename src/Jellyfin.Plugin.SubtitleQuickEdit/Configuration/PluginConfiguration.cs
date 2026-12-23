@@ -20,6 +20,9 @@ public class PluginConfiguration : BasePluginConfiguration
         MaxPendingSubmissionsPerUser = 50;
         BackupMode = BackupMode.OriginalOnly;
         BackupKeepLastSaves = 5;
+        BackupAutoDelete = false;
+        BackupMaxAgeDays = 180;
+        BackupAutoDeleteOriginals = false;
     }
 
     /// <summary>
@@ -53,4 +56,21 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets, for <see cref="BackupMode.OriginalPlusLastN"/>, how many earlier versions are kept besides the original.
     /// </summary>
     public int BackupKeepLastSaves { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether old backups are removed once a day by the "Remove old subtitle backups"
+    /// scheduled task. Off by default, so backups are kept until an admin deletes them.
+    /// </summary>
+    public bool BackupAutoDelete { get; set; }
+
+    /// <summary>
+    /// Gets or sets, with <see cref="BackupAutoDelete"/>, after how many days a backup is removed.
+    /// </summary>
+    public int BackupMaxAgeDays { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether automatic removal also removes originals and the copies of replaced or
+    /// deleted files. Off by default: only earlier versions and restore points are removed.
+    /// </summary>
+    public bool BackupAutoDeleteOriginals { get; set; }
 }

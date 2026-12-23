@@ -9,6 +9,12 @@ version's changelog.
 - New: the editor panel follows the Jellyfin theme. Its colours come from the display theme the user picked
   (including the light themes), and its buttons and text boxes are Jellyfin's own, so the server's Custom CSS
   (Dashboard > Branding) changes their colours, corners and fonts like it does everywhere else in Jellyfin.
+- New: a Backups list in the plugin settings. It shows every backup grouped by subtitle file (original, earlier
+  versions, restore points, replaced and deleted files), and each one can be restored, downloaded or deleted. A restore
+  keeps the file as it was as a new backup first, so it can be undone the same way.
+- New: "Remove old backups automatically" in the plugin settings, off by default. When on, a daily scheduled task
+  ("Remove old subtitle backups") removes earlier versions and restore points older than the days you set (180 by
+  default); originals and copies of replaced or deleted files only when "Also remove originals" is ticked too.
 
 ## 1.4.0.0
 

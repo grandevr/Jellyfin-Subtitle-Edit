@@ -18,6 +18,10 @@ Every error answer has the shape `{ "code", "message", "cueIndex"?, "currentHash
 | `POST Items/{itemId}/Subtitles/New` | editors | `fileName`, `hash`, `addedCues` (client id to position), `streamIndex` (null while the library refresh runs), `refreshPending` |
 | `GET Extracted` | admins | the files made from embedded tracks and the new tracks, newest first (`sourceStreamIndex` is -1 for a new track): `id`, `itemId`, `itemName`, `sourceStreamIndex`, `fileName`, `streamIndex`, `exists`, `edited`, `replaced`, `userId`, `userName`, `created` |
 | `DELETE Extracted/{id}` | admins | `fileName`, `backedUp` |
+| `GET Backups` | admins | one group per backed-up subtitle file, newest first: `key`, `itemId`, `itemName`, `fileName`, `streamIndex`, `restorable`, `note` (why not), `currentHash`, `backups` (`name`, `kind` = `Original`\|`Save`\|`RestorePoint`\|`Replaced`\|`Deleted`, `created`, `size`, `sameAsCurrent`) |
+| `GET Backups/{name}` | admins | the backup's bytes, as a download |
+| `POST Backups/{name}/Restore` | admins | `hash`, `restored`, `writeMethod` |
+| `DELETE Backups/{name}` | admins | 204 |
 | `GET Submissions/Mine` | anyone signed in | the caller's own submissions, newest first, in every state |
 | `POST Submissions/{id}/Withdraw` | the submitter, while pending (also with submissions off) | the submission, now `Withdrawn` |
 | `GET Submissions?status=pending\|decided\|all` | admins | submissions, newest first (default `pending`) |
@@ -72,6 +76,13 @@ as a restore point (`…_restore.srt`, the newest 3 per file).
 Restore body: `{ "baseHash", "targetHash" }`. Writes back, byte for byte, the kept backup (original, save or restore
 point) whose SHA-256 is `targetHash`, after backing up the current file. 404 `RestorePointNotFound` when none matches,
 409 `FileChanged` when the file's hash is not `baseHash`. The panel's "Revert to original" button uses it.
+
+Backups routes (the settings page): `{name}` is a backup's file name, accepted only in the form the plugin writes, so it
+can never point outside the backup folder. A backup belongs to the item and the subtitle file named in it (the path
+part is the first 8 hex digits of the SHA-256 of the file's full path); the file is found among the item's subtitle
+streams now, so a stream index that shifted since does not matter. Restore body: `{ "baseHash" }` (the group's
+`currentHash`). It keeps the file as it is now as a restore point, then writes the backup back byte for byte. 404
+`BackupNotFound` / `SubtitleNotFound` when the backup or its subtitle is gone, 409 `FileChanged` on a stale hash.
 
 Status codes: 400 `InvalidRequest` / `InvalidEdit` / `CueNotFound` / `NotEditable` (embedded, not .srt, not local); 403
 `Forbidden`; 404 `ItemNotFound` / `StreamNotFound` (a non-admin cannot probe for items: without any right they get

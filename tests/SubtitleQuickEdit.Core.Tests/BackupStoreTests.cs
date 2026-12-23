@@ -283,4 +283,99 @@ public class BackupStoreTests
         Assert.Null(store.FindByHash(Item, 11, "/m/a.srt", Content.Hash(original)));
         Assert.Null(new BackupStore(Path.Combine(dir.Root, "none"), BackupMode.OriginalOnly, 3).FindByHash(Item, 1, "/m/a.srt", Content.Hash(original)));
     }
+
+    [Fact]
+    public void List_reads_every_kind_back_from_the_names_newest_first_and_skips_foreign_files()
+    {
+        using var dir = new TempDir();
+        string folder = Path.Combine(dir.Root, "bk");
+        DateTime now = new(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var store = new BackupStore(folder, BackupMode.OriginalPlusLastN, 5, () => now);
+        store.BeforeSave(Item, 3, "/m/a.en.ass", Content.Srt("v1"));
+        now = now.AddMinutes(1);
+        store.BeforeSave(Item, 3, "/m/a.en.ass", Content.Srt("v2"));
+        now = now.AddMinutes(1);
+        store.KeepRestorePoint(Item, 3, "/m/a.en.ass", Content.Srt("r"));
+        now = now.AddMinutes(1);
+        store.KeepReplaced(Item, -1, "/m/b.srt", Content.Srt("x"));
+        now = now.AddMinutes(1);
+        store.KeepDeleted(Item, 7, "/m/c.srt", Content.Srt("y"));
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "not a backup");
+
+        var list = store.List();
+
+        Assert.Equal(new[] { BackupKind.Deleted, BackupKind.Replaced, BackupKind.RestorePoint, BackupKind.Save, BackupKind.Original }, list.Select(e => e.Kind));
+        BackupEntry original = list[4];
+        Assert.Equal(Item, original.ItemId);
+        Assert.Equal(3, original.StreamIndex);
+        Assert.Equal(BackupStore.PathIdOf("/m/a.en.ass"), original.PathId);
+        Assert.Equal(".ass", original.Extension);
+        Assert.Equal(new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc), original.CreatedUtc);
+        Assert.Equal(Content.Srt("v1").LongLength, original.Size);
+        Assert.Equal(-1, list[1].StreamIndex);
+        Assert.True(original.IsKeptForever);
+        Assert.False(list[3].IsKeptForever);
+    }
+
+    [Theory]
+    [InlineData("../55de67aa9c161f4100fce9da37b4b0cb_4_0a1b2c3d_20261201T100000000Z_original.srt")]
+    [InlineData("/etc/passwd")]
+    [InlineData("55de67aa9c161f4100fce9da37b4b0cb_4_0a1b2c3d_20261201T100000000Z_original.srt/x")]
+    [InlineData("55de67aa9c161f4100fce9da37b4b0cb_4_0a1b2c3d_20261201T100000000Z_other.srt")]
+    [InlineData("")]
+    public void Names_that_are_not_backup_names_are_refused(string name)
+    {
+        using var dir = new TempDir();
+        var store = new BackupStore(Path.Combine(dir.Root, "bk"), BackupMode.OriginalOnly, 3);
+
+        Assert.Null(BackupStore.Parse(name));
+        Assert.Null(store.Read(name));
+        Assert.Null(store.Find(name));
+        Assert.False(store.Delete(name));
+    }
+
+    [Fact]
+    public void Read_find_and_delete_work_on_one_backup_by_name()
+    {
+        using var dir = new TempDir();
+        var store = new BackupStore(Path.Combine(dir.Root, "bk"), BackupMode.OriginalOnly, 3);
+        byte[] v1 = Content.Srt("v1");
+        string name = Path.GetFileName(store.BeforeSave(Item, 4, "/m/a.srt", v1).Single());
+
+        Assert.Equal(v1, store.Read(name));
+        Assert.Equal(BackupKind.Original, store.Find(name)!.Kind);
+        Assert.True(store.Delete(name));
+        Assert.Null(store.Read(name));
+        Assert.False(store.Delete(name));
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public void Removing_old_backups_keeps_originals_and_removed_files_unless_asked_and_never_touches_newer_ones()
+    {
+        using var dir = new TempDir();
+        string folder = Path.Combine(dir.Root, "bk");
+        DateTime now = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var store = new BackupStore(folder, BackupMode.OriginalPlusLastN, 5, () => now);
+        store.BeforeSave(Item, 1, "/m/a.srt", Content.Srt("v1"));
+        store.BeforeSave(Item, 1, "/m/a.srt", Content.Srt("v2"));
+        store.KeepRestorePoint(Item, 1, "/m/a.srt", Content.Srt("r"));
+        store.KeepDeleted(Item, 2, "/m/b.srt", Content.Srt("d"));
+        now = now.AddDays(40);
+        store.BeforeSave(Item, 1, "/m/a.srt", Content.Srt("v3"));
+
+        BackupCleanupResult first = store.RemoveOlderThan(TimeSpan.FromDays(30), includeKeptForever: false);
+
+        Assert.Equal(2, first.Removed);
+        Assert.Equal(0, first.Failed);
+        Assert.Equal(Content.Srt("v2").LongLength + Content.Srt("r").LongLength, first.Bytes);
+        Assert.Equal(new[] { BackupKind.Save, BackupKind.Deleted, BackupKind.Original }, store.List().Select(e => e.Kind));
+
+        BackupCleanupResult second = store.RemoveOlderThan(TimeSpan.FromDays(30), includeKeptForever: true);
+
+        Assert.Equal(2, second.Removed);
+        BackupEntry left = Assert.Single(store.List());
+        Assert.Equal(BackupKind.Save, left.Kind);
+        Assert.Equal(0, store.RemoveOlderThan(TimeSpan.FromDays(30), includeKeptForever: true).Removed);
+    }
 }

@@ -64,12 +64,14 @@ By default only administrators can edit. In the plugin settings you can:
 ## Settings
 
 Find them under **Dashboard → Plugins → Subtitle Editor**. There you choose who can edit, review suggested fixes,
-decide how many backups to keep, and delete editable copies you no longer need.
+decide how many backups to keep and whether old ones are removed automatically, restore or download any backup, and
+delete editable copies you no longer need.
 
 ## Your files are safe
 
 - Before a subtitle is edited for the first time, the original is saved as a backup, and you can always go back to
-  it.
+  it. Backups are kept until you delete them, unless you turn on automatic removal in the settings, and any backup
+  can be restored from the settings page.
 - Only the lines you change are changed. Everything else in the file stays exactly as it was.
 - If someone else changed the file in the meantime, Save stops and tells you instead of overwriting their work.
 - Uninstalling the plugin leaves your subtitles and backups where they are.
