@@ -262,7 +262,7 @@
                 itemId: mine.NowPlayingItem.Id,
                 mediaSourceId: mine.PlayState.MediaSourceId,
                 subtitleIndex: typeof mine.PlayState.SubtitleStreamIndex === 'number' ? mine.PlayState.SubtitleStreamIndex : -1,
-                runtimeMs: typeof ticks === 'number' ? Math.floor(ticks / 10000) : null,
+                runtimeMs: typeof ticks === 'number' && ticks > 0 ? Math.floor(ticks / 10000) : null, // 0: not known
                 requestedAt: requestedAt,
             };
             return evaluate();
@@ -1157,11 +1157,11 @@
         }
     }
 
-    /** Stages every changed text box (the Apply button and Ctrl+Enter). */
+    /** Stages every changed text box (the Apply button and Ctrl+Enter). Returns how many boxes could not be staged. */
     function applyEdits() {
         const panel = state.panel;
         if (!panel || !panel.model) {
-            return;
+            return 0;
         }
 
         let staged = 0;
@@ -1208,6 +1208,8 @@
             renderCues({ mode: 'active', cues: panel.shown }, staged + removed === 0 ? 'Nothing changed.' :
                 (staged > 0 ? stagedNote('Staged') + ' ' : '') + (removed > 0 ? 'Back to the original text, so the change was dropped.' : ''));
         }
+
+        return failed;
     }
 
     // ---- adding a line ---------------------------------------------------------------------------------------------
@@ -1472,8 +1474,9 @@
             return applyForm();
         }
 
-        applyEdits();
-        return true;
+        // A text box that cannot be staged stops Save: otherwise the rest would be saved and the re-rendered list would
+        // drop the refused text and its error.
+        return applyEdits() === 0;
     }
 
     /** Plays from 1 s before the form's start time to its end, then pauses, so the timing can be checked by ear. */

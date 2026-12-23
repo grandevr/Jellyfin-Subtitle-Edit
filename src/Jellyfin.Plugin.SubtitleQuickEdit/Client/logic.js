@@ -77,6 +77,15 @@
         return Math.round(seconds * 1000);
     }
 
+    /**
+     * A time as the file will keep it: ASS files keep centiseconds, so the server rounds to 10 ms (half up) when it
+     * writes one; other formats keep whole milliseconds. Staging the rounded time keeps the list, the undo of a saved
+     * change and the overlap checks in step with what the file will hold.
+     */
+    function roundTime(ms, format) {
+        return format === 'ass' ? Math.round(ms / 10) * 10 : Math.round(ms);
+    }
+
     /** Moves a time by delta milliseconds (the -100 / +100 buttons), never below 0 or above the limit. */
     function nudgeTime(ms, delta, limitMs) {
         const limit = typeof limitMs === 'number' && isFinite(limitMs) ? Math.min(limitMs, MAX_TIME_MS) : MAX_TIME_MS;
@@ -526,13 +535,17 @@
             let newStart = timesChanged(existing) ? existing.newStart : null;
             let newEnd = timesChanged(existing) ? existing.newEnd : null;
             if (times) {
-                const errors = validateTimes(times.startMs, times.endMs, this.runtimeMs, 'A line');
+                const start = typeof times.startMs === 'number' ? roundTime(times.startMs, this.format) : times.startMs;
+                const end = typeof times.endMs === 'number' ? roundTime(times.endMs, this.format) : times.endMs;
+                // Like the server: a line that already ends after the video's end may get a new start, as long as its
+                // end stays where it is.
+                const errors = validateTimes(start, end, end === cue.end ? null : this.runtimeMs, 'A line');
                 if (errors.length > 0) {
                     return { ok: false, error: { message: errors[0].message }, errors: errors };
                 }
 
-                newStart = Math.round(times.startMs);
-                newEnd = Math.round(times.endMs);
+                newStart = start;
+                newEnd = end;
             }
 
             if (newStart === cue.start && newEnd === cue.end) {
@@ -578,6 +591,19 @@
             return { ok: true, row: copyRow(row) };
         }
 
+        /** A new line with its times rounded the way the file will keep them (see roundTime). */
+        roundLine(line) {
+            if (!line) {
+                return line;
+            }
+
+            const self = this;
+            const round = function (ms) {
+                return typeof ms === 'number' && isFinite(ms) ? roundTime(ms, self.format) : ms;
+            };
+            return Object.assign({}, line, { startMs: round(line.startMs), endMs: round(line.endMs) });
+        }
+
         makeClientId() {
             this.addSeq++;
             return this.newClientId ? this.newClientId(this.addSeq) : 'n' + this.addSeq;
@@ -585,6 +611,7 @@
 
         /** Stages a new line { startMs, endMs, text }. Returns { ok, row } or { ok: false, errors }. */
         stageAdd(line) {
+            line = this.roundLine(line);
             const checked = validateNewLine(line, { runtimeMs: this.runtimeMs, format: this.format });
             if (!checked.ok) {
                 return { ok: false, errors: checked.errors };
@@ -613,6 +640,7 @@
                 return { ok: false, errors: [{ field: 'row', message: 'That new line is not staged any more.' }] };
             }
 
+            line = this.roundLine(line);
             const checked = validateNewLine(line, { runtimeMs: this.runtimeMs, format: this.format });
             if (!checked.ok) {
                 return { ok: false, errors: checked.errors };
@@ -751,6 +779,9 @@
                     row.cueIndex = shiftPosition(row.cueIndex, addedPositions);
                 } else if (Object.prototype.hasOwnProperty.call(mapping, row.clientId)) {
                     row.position = mapping[row.clientId];
+                } else if (typeof row.position === 'number') {
+                    // A line added by an earlier save moves down for the lines this save put before it.
+                    row.position = shiftPosition(row.position, addedPositions);
                 }
 
                 if (sent.has(row.rowId)) {
@@ -1285,6 +1316,7 @@
         formatTime: formatTime,
         secondsToMs: secondsToMs,
         nudgeTime: nudgeTime,
+        roundTime: roundTime,
         sortedCues: sortedCues,
         cuesAt: cuesAt,
         nearestPrevious: nearestPrevious,

@@ -4,6 +4,20 @@ Jellyfin shows versions with four numbers; the plugin's folder is named after it
 Release workflow copies the section of the version it releases (rename "Unreleased" to the version when bumping it) into `manifest.json`, so Jellyfin shows it as the
 version's changelog.
 
+## Unreleased
+
+- Fix: a plain-English subtitle file (only ASCII letters, no byte-order mark) can now take a typographic apostrophe
+  (’, which phone keyboards type), an accented letter and similar. Such a save used to be refused with "would be read
+  in a different encoding"; now the file gets a UTF-8 byte-order mark so Jellyfin keeps reading it correctly.
+- Fix: Save no longer goes ahead when one of the text boxes has an error. Before, the other changes were saved and
+  the refused text was lost.
+- Fix: in ASS files, new times are staged rounded to the 10 ms the file keeps, so "Undo" on a saved timing change
+  works and the list shows the times that are written.
+- Fix: the last line of a subtitle that ends a little after the video (common, as the runtime is rounded) can get a
+  new start time; only moving its end past the video is refused.
+- Fix: the list of changes shows the right line number for a new line after a later save added a line before it.
+- Fix: a video whose runtime Jellyfin reports as 0 no longer refuses every new line as "after the end of the video".
+
 ## 1.4.0.0
 
 - New: start a new subtitle track from scratch. For users who may save directly, the edit button is always in the

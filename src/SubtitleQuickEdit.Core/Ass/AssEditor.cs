@@ -154,7 +154,7 @@ internal static class AssEditor
             }
         }
 
-        byte[] content = ByteSplicer.Splice(doc.Data, patches);
+        byte[] content = ByteSplicer.KeepUtf8(doc.Encoding, ByteSplicer.Splice(doc.Data, patches));
         Verify(doc, content, expected);
 
         var edited = textEdits.Keys.OrderBy(p => p).Select(p => newPositionOfOriginal[p - 1]).ToList();
@@ -223,7 +223,7 @@ internal static class AssEditor
 
         AssDocument after = result.Document;
         if (!string.Equals(after.Encoding.Name, doc.Encoding.Name, StringComparison.Ordinal)
-            || after.Encoding.BomLength != doc.Encoding.BomLength)
+            || after.Encoding.BomLength != ByteSplicer.ExpectedBomLength(doc.Encoding, content))
         {
             throw new SubtitleEditException(
                 SubtitleEditError.VerificationFailed,
