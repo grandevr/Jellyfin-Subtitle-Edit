@@ -1,15 +1,31 @@
 /* Subtitle Editor client styles. Every class starts with "sqe-" so nothing collides with jellyfin-web. */
 
+/*
+ * Theme. The colours come from jellyfin-web's theme variables (--jf-palette-*, set by the user's display theme and
+ * by any Custom CSS that overrides them); the values after the commas are the defaults for an older jellyfin-web
+ * without them. Buttons, text boxes and the language list also carry jellyfin-web's own classes (raised,
+ * button-submit, emby-button, emby-textarea, emby-input, emby-select-withcolor), so their colours, borders and
+ * corners come from the theme and the Custom CSS like jellyfin-web's own; the rules below set only their size and
+ * layout. test/contrast.test.js checks the defaults and that the rules leave the themed parts alone.
+ */
 :root {
-    --sqe-bg: rgba(24, 24, 24, 0.97);
-    --sqe-fg: #f2f2f2;
-    --sqe-muted: #b3b3b3;
-    --sqe-line: rgba(255, 255, 255, 0.16);
-    --sqe-field: rgba(255, 255, 255, 0.08);
-    --sqe-accent: #00a4dc; /* jellyfin-web's blue: outlines and borders (6:1 on the panel) */
-    --sqe-primary: #00739b; /* the Save button's fill: white text on it is 5.3:1 (on the lighter blue only 2.9:1) */
+    --sqe-bg: var(--jf-palette-background-paper, #202020);
+    --sqe-fg: var(--jf-palette-text-primary, #ffffff);
+    --sqe-muted: var(--jf-palette-text-secondary, rgba(255, 255, 255, 0.7));
+    --sqe-line: var(--jf-palette-divider, rgba(255, 255, 255, 0.12));
+    --sqe-field: var(--jf-palette-action-hover, rgba(255, 255, 255, 0.08));
+    --sqe-accent: var(--jf-palette-secondary-main, #00a4dc);
+    --sqe-radius: var(--jf-card-borderRadius, 0.2em);
     --sqe-error: #ff8a80;
     --sqe-warning: #ffd180;
+}
+
+/* jellyfin-web's light themes: darker red and amber, readable on their light panels. */
+:root[data-theme="light"],
+:root[data-theme="appletv"],
+:root[data-theme="catppuccin-latte"] {
+    --sqe-error: #b3261e;
+    --sqe-warning: #7a4f00;
 }
 
 /* The floating button, used when the player's button row cannot be found. */
@@ -20,10 +36,9 @@
     z-index: 1000;
     width: 48px;
     height: 48px;
+    padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--sqe-bg);
-    color: var(--sqe-fg);
     cursor: pointer;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
     transition: opacity 0.3s;
@@ -62,7 +77,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
         max-height: 60vh;
         border-left: 0;
         border-top: 1px solid var(--sqe-line);
-        border-radius: 12px 12px 0 0;
+        border-radius: calc(var(--sqe-radius) + 0.5em) calc(var(--sqe-radius) + 0.5em) 0 0;
         box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
     }
 }
@@ -83,29 +98,27 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     font-weight: 600;
 }
 
-.sqe-close {
+/* The close button is one of jellyfin-web's round icon buttons (paper-icon-button-light): its hover comes from the theme. */
+.sqe-panel .sqe-close {
+    justify-content: center;
     width: 40px;
     height: 40px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--sqe-fg);
+    margin: 0;
+    padding: 0;
     font-size: 26px;
     line-height: 1;
-    cursor: pointer;
 }
 
-.sqe-close:hover,
-.sqe-close:focus-visible {
-    background: var(--sqe-field);
-}
-
-/* A clear focus ring on everything that can take keyboard focus. */
+/*
+ * A clear focus ring on everything that can take keyboard focus. jellyfin-web's button and text box classes turn
+ * the outline off with !important, so the ring is also drawn as a box shadow.
+ */
 .sqe-panel button:focus-visible,
 .sqe-change:focus-visible,
 .sqe-edit-button.sqe-floating:focus-visible {
     outline: 2px solid var(--sqe-accent);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--sqe-bg), 0 0 0 4px var(--sqe-accent);
 }
 
 .sqe-status {
@@ -171,21 +184,13 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     color: var(--sqe-muted);
 }
 
-.sqe-cue-text {
+/* Text boxes (emby-textarea, emby-input) and the language list (emby-select-withcolor): the theme draws them. */
+.sqe-panel .sqe-cue-text {
     box-sizing: border-box;
     width: 100%;
     padding: 8px;
-    border: 1px solid var(--sqe-line);
-    border-radius: 6px;
-    background: var(--sqe-field);
-    color: var(--sqe-fg);
     font: inherit;
     resize: vertical;
-}
-
-.sqe-cue-text:focus {
-    outline: 2px solid var(--sqe-accent);
-    outline-offset: 0;
 }
 
 /* The panel's own display rules would otherwise show what the script hid. */
@@ -212,31 +217,22 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     margin-left: auto;
 }
 
-.sqe-button {
+/* Buttons are jellyfin-web's (raised, or button-submit for the main action): the theme gives their colours and corners. */
+.sqe-panel .sqe-button {
+    justify-content: center;
+    margin: 0;
     padding: 8px 14px;
-    border: 1px solid var(--sqe-line);
-    border-radius: 6px;
-    background: var(--sqe-field);
-    color: var(--sqe-fg);
     font: inherit;
-    cursor: pointer;
+    line-height: 1.35;
 }
 
-.sqe-button:hover:not(:disabled),
-.sqe-button:focus-visible {
-    border-color: var(--sqe-accent);
+.sqe-panel .sqe-button.sqe-primary {
+    font-weight: 600;
 }
 
-.sqe-button:disabled {
+.sqe-panel .sqe-button:disabled {
     opacity: 0.4;
     cursor: default;
-}
-
-.sqe-button.sqe-primary {
-    border-color: var(--sqe-primary);
-    background: var(--sqe-primary);
-    color: #fff;
-    font-weight: 600;
 }
 
 .sqe-field-error {
@@ -247,7 +243,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
 
 .sqe-badge {
     padding: 1px 8px;
-    border-radius: 10px;
+    border-radius: 1em;
     font-size: 0.8em;
     text-transform: capitalize;
     background: var(--sqe-field);
@@ -255,7 +251,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
 }
 
 .sqe-badge-staged {
-    background: rgba(0, 164, 220, 0.25);
+    background: rgba(var(--jf-palette-primary-mainChannel, 0 164 220) / 0.25);
 }
 
 .sqe-badge-saved {
@@ -293,7 +289,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     margin-bottom: 8px;
     padding: 8px 64px 8px 8px;
     border: 1px solid var(--sqe-line);
-    border-radius: 6px;
+    border-radius: var(--sqe-radius);
     cursor: pointer;
 }
 
@@ -327,8 +323,8 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     font-size: 0.9em;
 }
 
-.sqe-undo,
-.sqe-undo-saved {
+.sqe-panel .sqe-undo,
+.sqe-panel .sqe-undo-saved {
     position: absolute;
     top: 8px;
     right: 8px;
@@ -336,22 +332,13 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
 }
 
 /* Submit mode: the note, the hint, and the user's own submissions. Admins: the pending-reviews link. */
-.sqe-note {
+.sqe-panel .sqe-note {
     box-sizing: border-box;
     flex: 1 1 100%;
     width: 100%;
     padding: 8px;
-    border: 1px solid var(--sqe-line);
-    border-radius: 6px;
-    background: var(--sqe-field);
-    color: var(--sqe-fg);
     font: inherit;
     resize: vertical;
-}
-
-.sqe-note:focus {
-    outline: 2px solid var(--sqe-accent);
-    outline-offset: 0;
 }
 
 .sqe-hint {
@@ -394,7 +381,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     margin-bottom: 8px;
     padding: 8px;
     border: 1px solid var(--sqe-line);
-    border-radius: 6px;
+    border-radius: var(--sqe-radius);
 }
 
 .sqe-mine-note {
@@ -409,7 +396,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
 }
 
 .sqe-state-Pending {
-    background: rgba(0, 164, 220, 0.25);
+    background: rgba(var(--jf-palette-primary-mainChannel, 0 164 220) / 0.25);
 }
 
 .sqe-state-Approved,
@@ -423,7 +410,7 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     background: rgba(255, 138, 128, 0.3);
 }
 
-.sqe-withdraw {
+.sqe-panel .sqe-withdraw {
     margin-top: 6px;
     padding: 4px 10px;
 }
@@ -449,43 +436,25 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     gap: 4px;
 }
 
-.sqe-time {
+.sqe-panel .sqe-time {
     box-sizing: border-box;
     flex: 1 1 auto;
     min-width: 0;
     width: 7.5em;
     padding: 8px 6px;
-    border: 1px solid var(--sqe-line);
-    border-radius: 6px;
-    background: var(--sqe-field);
-    color: var(--sqe-fg);
     font: inherit;
     font-variant-numeric: tabular-nums;
 }
 
-.sqe-time:focus {
-    outline: 2px solid var(--sqe-accent);
-    outline-offset: 0;
-}
-
 /* The language of a new subtitle track. */
-.sqe-new-language {
+.sqe-panel .sqe-new-language {
     box-sizing: border-box;
     width: 100%;
     padding: 8px 6px;
-    border: 1px solid var(--sqe-line);
-    border-radius: 6px;
-    background: var(--sqe-field);
-    color: var(--sqe-fg);
     font: inherit;
 }
 
-.sqe-new-language:focus {
-    outline: 2px solid var(--sqe-accent);
-    outline-offset: 0;
-}
-
-.sqe-time-row .sqe-button {
+.sqe-panel .sqe-time-row .sqe-button {
     flex: none;
     padding: 8px 6px;
     font-size: 0.85em;
@@ -505,19 +474,19 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
 
 /* Touch screens: targets at least 44 px high. */
 @media (pointer: coarse), (max-width: 600px) {
-    .sqe-button,
-    .sqe-time,
-    .sqe-new-language,
-    .sqe-close {
+    .sqe-panel .sqe-button,
+    .sqe-panel .sqe-time,
+    .sqe-panel .sqe-new-language,
+    .sqe-panel .sqe-close {
         min-height: 44px;
     }
 
-    .sqe-close {
+    .sqe-panel .sqe-close {
         min-width: 44px;
     }
 
-    .sqe-undo,
-    .sqe-undo-saved {
+    .sqe-panel .sqe-undo,
+    .sqe-panel .sqe-undo-saved {
         top: 4px;
         right: 4px;
     }
@@ -586,9 +555,9 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     max-width: min(90vw, 480px);
     padding: 10px 16px;
     transform: translateX(-50%);
-    border-radius: 6px;
-    background: var(--sqe-bg);
-    color: var(--sqe-fg);
+    border-radius: var(--sqe-radius);
+    background: var(--jf-palette-SnackbarContent-bg, #303030);
+    color: var(--jf-palette-SnackbarContent-color, rgba(255, 255, 255, 0.87));
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
     line-height: 1.4;
 }
@@ -605,14 +574,14 @@ body.mouseIdle .sqe-edit-button.sqe-floating {
     font-weight: 600;
 }
 
-.sqe-button.sqe-retime {
+.sqe-panel .sqe-button.sqe-retime {
     min-width: 32px;
     padding: 2px 8px;
     line-height: 1.2;
 }
 
 @media (pointer: coarse), (max-width: 600px) {
-    .sqe-button.sqe-retime {
+    .sqe-panel .sqe-button.sqe-retime {
         min-width: 44px;
     }
 }

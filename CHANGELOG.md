@@ -6,6 +6,9 @@ version's changelog.
 
 ## Unreleased
 
+- New: the editor panel follows the Jellyfin theme. Its colours come from the display theme the user picked
+  (including the light themes), and its buttons and text boxes are Jellyfin's own, so the server's Custom CSS
+  (Dashboard > Branding) changes their colours, corners and fonts like it does everywhere else in Jellyfin.
 - Fix: a plain-English subtitle file (only ASCII letters, no byte-order mark) can now take a typographic apostrophe
   (’, which phone keyboards type), an accented letter and similar. Such a save used to be refused with "would be read
   in a different encoding"; now the file gets a UTF-8 byte-order mark so Jellyfin keeps reading it correctly.
