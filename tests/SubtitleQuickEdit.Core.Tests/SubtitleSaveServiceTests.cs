@@ -351,4 +351,89 @@ public class SubtitleSaveServiceTests
         Assert.Equal(before, File.GetLastWriteTimeUtc(path));
         Assert.Equal(0, BackupCount(dir));
     }
+
+    [Fact]
+    public void Restoring_a_chosen_backup_writes_it_back_and_keeps_the_current_file_as_a_restore_point_even_after_the_stream_index_shifted()
+    {
+        using var dir = new TempDir();
+        byte[] original = Original();
+        string path = Subtitle(dir, original);
+        SubtitleSaveService service = Service(dir);
+        SrtDocument doc = SrtDocument.Parse(original).Document!;
+        SaveResult saved = service.Save(Request(path, original, new SubtitleTextEdit(2, doc.Cues[1].Text, "Zmienione")));
+        byte[] edited = File.ReadAllBytes(path);
+        var store = new BackupStore(BackupFolder(dir), BackupMode.OriginalOnly, 3);
+        string originalName = Assert.Single(store.List()).FileName;
+
+        RestoreResult result = service.RestoreBackup(new RestoreBackupRequest(Item, 6, path, saved.Hash, originalName));
+
+        Assert.True(result.Restored);
+        Assert.Equal(Content.Hash(original), result.Hash);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        BackupEntry point = store.List().First();
+        Assert.Equal(BackupKind.RestorePoint, point.Kind);
+        Assert.Equal(edited, store.Read(point.FileName));
+
+        // And back again: the restore itself can be undone from the backups.
+        RestoreResult undo = service.RestoreBackup(new RestoreBackupRequest(Item, 6, path, result.Hash, point.FileName));
+        Assert.True(undo.Restored);
+        Assert.Equal(edited, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Restoring_a_backup_in_original_plus_n_mode_also_keeps_the_current_file_as_a_restore_point()
+    {
+        using var dir = new TempDir();
+        byte[] original = Original();
+        string path = Subtitle(dir, original);
+        var store = new BackupStore(BackupFolder(dir), BackupMode.OriginalPlusLastN, 3);
+        var service = new SubtitleSaveService(new SafeFileWriter(), store);
+        SrtDocument doc = SrtDocument.Parse(original).Document!;
+        SaveResult saved = service.Save(Request(path, original, new SubtitleTextEdit(2, doc.Cues[1].Text, "Zmienione")));
+        byte[] edited = File.ReadAllBytes(path);
+
+        service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, saved.Hash, store.List().Single().FileName));
+
+        BackupEntry newest = store.List().First();
+        Assert.Equal(BackupKind.RestorePoint, newest.Kind);
+        Assert.Equal(edited, store.Read(newest.FileName));
+        Assert.Equal(2, store.List().Count);
+    }
+
+    [Fact]
+    public void A_backup_of_another_file_or_item_is_never_restored_onto_this_one()
+    {
+        using var dir = new TempDir();
+        byte[] original = Original();
+        string path = Subtitle(dir, original);
+        string other = Subtitle(dir, Content.Srt("other"), "other.pl.srt");
+        SubtitleSaveService service = Service(dir);
+        var store = new BackupStore(BackupFolder(dir), BackupMode.OriginalOnly, 3);
+        string otherName = Path.GetFileName(store.BeforeSave(Item, 4, other, Content.Srt("other")).Single());
+        string otherItem = Path.GetFileName(store.BeforeSave("00112233445566778899aabbccddeeff", 4, path, Content.Srt("x")).Single());
+
+        Assert.Throws<RestorePointNotFoundException>(() => service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, Content.Hash(original), otherName)));
+        Assert.Throws<RestorePointNotFoundException>(() => service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, Content.Hash(original), otherItem)));
+        Assert.Throws<RestorePointNotFoundException>(() => service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, Content.Hash(original), "../../media/other.pl.srt")));
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Restoring_a_backup_with_a_stale_hash_is_a_conflict_and_restoring_the_same_content_writes_nothing()
+    {
+        using var dir = new TempDir();
+        byte[] original = Original();
+        string path = Subtitle(dir, original);
+        SubtitleSaveService service = Service(dir);
+        var store = new BackupStore(BackupFolder(dir), BackupMode.OriginalOnly, 3);
+        string name = Path.GetFileName(store.BeforeSave(Item, 4, path, original).Single());
+
+        var ex = Assert.Throws<SubtitleWriteException>(() => service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, Content.Hash(Content.Srt("stale")), name)));
+        Assert.Equal(SubtitleWriteError.Conflict, ex.Error);
+
+        RestoreResult same = service.RestoreBackup(new RestoreBackupRequest(Item, 4, path, Content.Hash(original), name));
+        Assert.False(same.Restored);
+        Assert.Single(store.List());
+        Assert.Equal(original, File.ReadAllBytes(path));
+    }
 }

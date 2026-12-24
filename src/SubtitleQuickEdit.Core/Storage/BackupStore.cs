@@ -21,11 +21,16 @@ namespace SubtitleQuickEdit.Core.Storage;
 /// </para>
 /// <para>
 /// <c>…_restore.srt</c> files are restore points: the content at the start of an editing session, kept whatever the
-/// mode (the newest three per subtitle) so that the editor's "Revert to original" can go back to it.
+/// mode (the newest three per subtitle) so that the editor's "Revert to original" can go back to it, and the content
+/// from before a restore chosen on the settings page.
 /// </para>
 /// <para>
 /// <c>…_replaced.srt</c> and <c>…_deleted.srt</c> files are subtitle files that an extracted copy replaced, and
 /// extracted copies that an admin deleted. They are never pruned.
+/// </para>
+/// <para>
+/// Nothing is removed by age unless an admin turns on automatic removal (<see cref="RemoveOlderThan"/>), and then
+/// originals, replaced and deleted files only when they ask for that too.
 /// </para>
 /// </summary>
 public sealed partial class BackupStore
@@ -206,6 +211,174 @@ public sealed partial class BackupStore
         return null;
     }
 
+    /// <summary>
+    /// Gets the first 8 hex digits of the SHA-256 of a subtitle file's full path, the part of a backup's name that
+    /// ties it to that file.
+    /// </summary>
+    /// <param name="subtitlePath">The subtitle file's path.</param>
+    /// <returns>8 lower-case hex digits.</returns>
+    public static string PathIdOf(string subtitlePath)
+    {
+        ArgumentNullException.ThrowIfNull(subtitlePath);
+        return PathId(subtitlePath);
+    }
+
+    /// <summary>
+    /// Reads a backup file's name. Only names this store writes are accepted, so a name that passes is a plain file
+    /// name in the backup folder and never a path.
+    /// </summary>
+    /// <param name="fileName">The file name.</param>
+    /// <param name="size">The file's size, for <see cref="BackupEntry.Size"/>.</param>
+    /// <returns>The entry, or null when the name is not a backup name.</returns>
+    public static BackupEntry? Parse(string? fileName, long size = 0)
+    {
+        if (fileName is null)
+        {
+            return null;
+        }
+
+        Match m = BackupName().Match(fileName);
+        if (!m.Success
+            || !int.TryParse(m.Groups["stream"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int stream)
+            || !DateTime.TryParseExact(m.Groups["time"].Value, "yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime created))
+        {
+            return null;
+        }
+
+        BackupKind kind = m.Groups["kind"].Value switch
+        {
+            OriginalKind => BackupKind.Original,
+            SaveKind => BackupKind.Save,
+            RestorePointKind => BackupKind.RestorePoint,
+            ReplacedKind => BackupKind.Replaced,
+            _ => BackupKind.Deleted,
+        };
+        return new BackupEntry(fileName, m.Groups["item"].Value, stream, m.Groups["path"].Value, created, kind, m.Groups["ext"].Value, size);
+    }
+
+    /// <summary>
+    /// Lists every backup in the folder, newest first. Files whose names this store did not write are left out.
+    /// </summary>
+    /// <returns>The backups.</returns>
+    public IReadOnlyList<BackupEntry> List()
+    {
+        if (!Directory.Exists(folder))
+        {
+            return Array.Empty<BackupEntry>();
+        }
+
+        var list = new List<BackupEntry>();
+        foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles())
+        {
+            BackupEntry? entry = Parse(file.Name, file.Length);
+            if (entry is not null)
+            {
+                list.Add(entry);
+            }
+        }
+
+        return list.OrderByDescending(e => e.CreatedUtc).ThenByDescending(e => e.FileName, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Finds one backup by its file name.
+    /// </summary>
+    /// <param name="fileName">The backup's file name, as <see cref="List"/> gives it.</param>
+    /// <returns>The entry, or null when there is no such backup.</returns>
+    public BackupEntry? Find(string fileName)
+    {
+        if (Parse(fileName) is null)
+        {
+            return null;
+        }
+
+        var file = new FileInfo(Path.Combine(folder, fileName));
+        return file.Exists ? Parse(fileName, file.Length) : null;
+    }
+
+    /// <summary>
+    /// Reads a backup's content.
+    /// </summary>
+    /// <param name="fileName">The backup's file name, as <see cref="List"/> gives it.</param>
+    /// <returns>The content, or null when there is no such backup.</returns>
+    public byte[]? Read(string fileName)
+    {
+        if (Parse(fileName) is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return File.ReadAllBytes(Path.Combine(folder, fileName));
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Deletes one backup.
+    /// </summary>
+    /// <param name="fileName">The backup's file name, as <see cref="List"/> gives it.</param>
+    /// <returns>False when there was no such backup.</returns>
+    public bool Delete(string fileName)
+    {
+        if (Parse(fileName) is null)
+        {
+            return false;
+        }
+
+        string path = Path.Combine(folder, fileName);
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        File.Delete(path);
+        return true;
+    }
+
+    /// <summary>
+    /// Removes backups made before a given age. Earlier versions and restore points always qualify; originals and the
+    /// copies of replaced or deleted files only with <paramref name="includeKeptForever"/>.
+    /// </summary>
+    /// <param name="maxAge">Backups older than this are removed.</param>
+    /// <param name="includeKeptForever">Whether originals, replaced and deleted files are removed too.</param>
+    /// <returns>What was removed.</returns>
+    public BackupCleanupResult RemoveOlderThan(TimeSpan maxAge, bool includeKeptForever)
+    {
+        DateTime cutoff = utcNow() - maxAge;
+        int removed = 0;
+        int failed = 0;
+        long bytes = 0;
+        foreach (BackupEntry entry in List())
+        {
+            if (entry.CreatedUtc >= cutoff || (entry.IsKeptForever && !includeKeptForever))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(Path.Combine(folder, entry.FileName));
+                removed++;
+                bytes += entry.Size;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+            }
+        }
+
+        return new BackupCleanupResult(removed, bytes, failed);
+    }
+
     private string KeepForever(string itemId, int streamIndex, string subtitlePath, byte[] content, string kind)
     {
         ArgumentNullException.ThrowIfNull(subtitlePath);
@@ -228,6 +401,9 @@ public sealed partial class BackupStore
 
     [GeneratedRegex("^[0-9a-fA-F-]{1,64}$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeId();
+
+    [GeneratedRegex(@"^(?<item>[0-9a-f-]{1,64})_(?<stream>-?[0-9]{1,9})_(?<path>[0-9a-f]{8})_(?<time>[0-9]{8}T[0-9]{9}Z)(?:~[0-9]{2})?_(?<kind>original|save|restore|replaced|deleted)(?<ext>\.[a-z0-9]{1,10})$", RegexOptions.CultureInvariant)]
+    private static partial Regex BackupName();
 
     private static string Key(string itemId, int streamIndex, string subtitlePath)
     {

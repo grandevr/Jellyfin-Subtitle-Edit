@@ -140,6 +140,81 @@ public sealed class SubtitleSaveService
         return new RestoreResult(targetHash, true, outcome.Method, outcome.Notes);
     }
 
+    /// <summary>
+    /// Puts a subtitle back to one chosen backup of it, byte for byte. The current content is kept first as a restore
+    /// point, whatever the backup mode, so the restore can itself be undone from the backups. The backup is matched to
+    /// the file by item id and path, not by stream index, since indexes can shift when subtitle files come and go.
+    /// </summary>
+    /// <param name="request">What to restore.</param>
+    /// <returns>The outcome.</returns>
+    /// <exception cref="RestorePointNotFoundException">There is no such backup of this file. Nothing was changed.</exception>
+    /// <exception cref="SubtitleWriteException">The file changed since it was loaded, or reading or writing failed.</exception>
+    public RestoreResult RestoreBackup(RestoreBackupRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        BackupEntry? entry = BackupStore.Parse(request.BackupFileName);
+        if (entry is null
+            || !string.Equals(entry.ItemId, request.ItemId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(entry.PathId, BackupStore.PathIdOf(request.Path), StringComparison.Ordinal)
+            || !string.Equals(entry.Extension, System.IO.Path.GetExtension(request.Path), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new RestorePointNotFoundException("That backup is not a backup of this subtitle file.");
+        }
+
+        string baseHash = request.BaseHash.Trim().ToLowerInvariant();
+        byte[] current = ReadCurrent(request.Path);
+        string currentHash = SubtitleHash.Compute(current);
+        if (!string.Equals(currentHash, baseHash, StringComparison.Ordinal))
+        {
+            throw new SubtitleWriteException(
+                SubtitleWriteError.Conflict,
+                "The subtitle file changed on disk since the list was loaded.",
+                currentHash: currentHash);
+        }
+
+        byte[] content;
+        try
+        {
+            content = backups.Read(request.BackupFileName)
+                ?? throw new RestorePointNotFoundException("That backup is not in the backup folder any more.");
+        }
+        catch (IOException ex)
+        {
+            throw ReadFailure("the backup", ex);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw ReadFailure("the backup", ex);
+        }
+
+        string targetHash = SubtitleHash.Compute(content);
+        if (string.Equals(currentHash, targetHash, StringComparison.Ordinal))
+        {
+            return new RestoreResult(currentHash, false, null, Array.Empty<string>());
+        }
+
+        backups.KeepRestorePoint(request.ItemId, request.StreamIndex, request.Path, current);
+
+        WriteOutcome outcome = writer.Write(request.Path, content, baseHash);
+        return new RestoreResult(targetHash, true, outcome.Method, outcome.Notes);
+    }
+
+    private static byte[] ReadCurrent(string path)
+    {
+        try
+        {
+            return File.ReadAllBytes(path);
+        }
+        catch (IOException ex)
+        {
+            throw ReadFailure("the subtitle file", ex);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw ReadFailure("the subtitle file", ex);
+        }
+    }
+
     private static SubtitleWriteException ReadFailure(string what, Exception ex) =>
         new(SubtitleWriteError.Io, "Could not read " + what + ": " + ex.Message, innerException: ex);
 }

@@ -11,6 +11,14 @@ plugin update and a rollback (tested: delete the plugin folder, restart, backups
 never overwritten or removed) and, in "Original + last N saves" mode, `…_save.srt` for the content from before each
 later save, pruned to the newest N. A backup that cannot be written stops the save. `…_replaced` and `…_deleted` files
 hold a subtitle file that an extraction replaced and an extracted file that an admin deleted; they are never pruned.
+`…_restore` files are restore points (newest 3 per file): the file at the start of an editing session, and the file
+from before a restore on the settings page.
+
+Nothing expires by age unless "Remove old backups automatically" is on. Then the scheduled task "Remove old subtitle
+backups" (daily at 04:00, `BackupCleanupTask`) removes `save` and `restore` files older than the set days (by the time
+in the name), and `original`, `replaced` and `deleted` files only with "Also remove originals". After an original is
+removed, the next save of that subtitle keeps a new original (the file as it was before that save). The settings page
+lists the backups grouped by subtitle file (`GET Backups`) and can restore, download or delete each one.
 
 ## Behaviour worth knowing
 
