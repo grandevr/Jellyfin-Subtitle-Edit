@@ -9,6 +9,26 @@ version's changelog.
 - New: the editor panel follows the Jellyfin theme. Its colours come from the display theme the user picked
   (including the light themes), and its buttons and text boxes are Jellyfin's own, so the server's Custom CSS
   (Dashboard > Branding) changes their colours, corners and fonts like it does everywhere else in Jellyfin.
+- Fix: a plain-English subtitle file (only ASCII letters, no byte-order mark) can now take a typographic apostrophe
+  (’, which phone keyboards type), an accented letter and similar. Such a save used to be refused with "would be read
+  in a different encoding"; now the file gets a UTF-8 byte-order mark so Jellyfin keeps reading it correctly.
+- Fix: text typed into a line but not applied is no longer lost when the panel closes (Escape, the next episode)
+  or another line is shown. It is staged like Apply would, and text that cannot be staged yet (an empty line, say)
+  stays in the list of changes as "failed" with the reason, kept in the browser with the other unsaved changes.
+  Clicking it shows the line with the text and the error, ready to fix.
+- Fix: Save no longer goes ahead when one of the text boxes has an error. Before, the other changes were saved and
+  the refused text was lost.
+- Fix: in ASS files, typing \N in a line is a line break, as ASS itself reads it. Before, the save failed with a
+  server error.
+- Fix: in ASS files, new times are staged rounded to the 10 ms the file keeps, so "Undo" on a saved timing change
+  works and the list shows the times that are written.
+- Fix: the last line of a subtitle that ends a little after the video (common, as the runtime is rounded) can get a
+  new start time; only moving its end past the video is refused.
+- Fix: the list of changes shows the right line number for a new line after a later save added a line before it.
+- Fix: when several people save the same subtitle at once and its file has to be copied over in place (its owner
+  cannot be matched), the others now get the usual "the file changed" answer instead of "the file is empty". Reading
+  a subtitle waits until a save of it has finished.
+- Fix: a video whose runtime Jellyfin reports as 0 no longer refuses every new line as "after the end of the video".
 
 ## 1.4.0.0
 

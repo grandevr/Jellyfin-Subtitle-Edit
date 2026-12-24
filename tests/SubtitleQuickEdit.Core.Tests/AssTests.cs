@@ -202,6 +202,20 @@ public class AssTests
     private static SubtitleEditException Refusal(AssDocument doc, SubtitleEdit edit) =>
         Assert.Throws<SubtitleEditException>(() => doc.Apply(new[] { edit }));
 
+    [Fact]
+    public void A_typed_backslash_N_is_a_line_break_and_saves()
+    {
+        AssDocument doc = Parse(Fixtures.Utf8(Rich));
+        SubtitleCue cue = doc.Cues[1];
+
+        SubtitleApplyResult result = doc.Apply([new SubtitleTextEdit(2, cue.Text, "First\\Nsecond"), new SubtitleAddCue("n1", 7000, 8000, "New\\Nline")]);
+
+        AssDocument after = Parse(result.Content.ToArray());
+        Assert.Equal("First\nsecond", after.Cues[1].Text);
+        Assert.Contains(after.Cues, c => c.Text == "New\nline");
+        Assert.Contains("Default,,0,0,0,,First\\Nsecond", Encoding.UTF8.GetString(result.Content.Span), StringComparison.Ordinal);
+    }
+
     private static AssDocument Parse(byte[] data, string name = "file")
     {
         AssParseResult result = AssDocument.Parse(data);

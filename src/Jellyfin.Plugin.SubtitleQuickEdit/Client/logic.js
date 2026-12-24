@@ -23,6 +23,7 @@
     const MIN_DEFAULT_LENGTH_MS = 500; // the default end is never closer than this to the start
     const SESSIONS_LAG_MS = 10000; // how long GET /Sessions can take to show a subtitle change (6 s measured, with margin)
     const DRAFT_VERSION = 1;
+    const NOT_APPLIED = 'Not applied yet: '; // starts the reason of a kept change that could not be staged
 
     // ---- time -------------------------------------------------------------------------------------------------
 
@@ -75,6 +76,15 @@
         }
 
         return Math.round(seconds * 1000);
+    }
+
+    /**
+     * A time as the file will keep it: ASS files keep centiseconds, so the server rounds to 10 ms (half up) when it
+     * writes one; other formats keep whole milliseconds. Staging the rounded time keeps the list, the undo of a saved
+     * change and the overlap checks in step with what the file will hold.
+     */
+    function roundTime(ms, format) {
+        return format === 'ass' ? Math.round(ms / 10) * 10 : Math.round(ms);
     }
 
     /** Moves a time by delta milliseconds (the -100 / +100 buttons), never below 0 or above the limit. */
@@ -255,7 +265,8 @@
             return { ok: false, error: { code: 'TextNotText', message: 'The text must be a string.' } };
         }
 
-        const text = normalizeText(value);
+        // In ASS a typed \N is the file's own line break, so it is one (the server does the same).
+        const text = format === 'ass' ? normalizeText(value).replace(/\\N/g, '\n') : normalizeText(value);
         if (text.length === 0) {
             return { ok: false, error: { code: 'TextEmpty', message: 'A line must keep at least one character.' } };
         }
@@ -526,13 +537,17 @@
             let newStart = timesChanged(existing) ? existing.newStart : null;
             let newEnd = timesChanged(existing) ? existing.newEnd : null;
             if (times) {
-                const errors = validateTimes(times.startMs, times.endMs, this.runtimeMs, 'A line');
+                const start = typeof times.startMs === 'number' ? roundTime(times.startMs, this.format) : times.startMs;
+                const end = typeof times.endMs === 'number' ? roundTime(times.endMs, this.format) : times.endMs;
+                // Like the server: a line that already ends after the video's end may get a new start, as long as its
+                // end stays where it is.
+                const errors = validateTimes(start, end, end === cue.end ? null : this.runtimeMs, 'A line');
                 if (errors.length > 0) {
                     return { ok: false, error: { message: errors[0].message }, errors: errors };
                 }
 
-                newStart = Math.round(times.startMs);
-                newEnd = Math.round(times.endMs);
+                newStart = start;
+                newEnd = end;
             }
 
             if (newStart === cue.start && newEnd === cue.end) {
@@ -578,6 +593,78 @@
             return { ok: true, row: copyRow(row) };
         }
 
+        /** A new line with its times rounded the way the file will keep them (see roundTime). */
+        roundLine(line) {
+            if (!line) {
+                return line;
+            }
+
+            const self = this;
+            const round = function (ms) {
+                return typeof ms === 'number' && isFinite(ms) ? roundTime(ms, self.format) : ms;
+            };
+            return Object.assign({}, line, { startMs: round(line.startMs), endMs: round(line.endMs) });
+        }
+
+        /**
+         * Keeps text typed into a line's box that could not be staged (the panel closed, or another line was shown),
+         * so it is not lost: the line's row holds it as 'failed' with the reason, and it is not saved until it is fixed.
+         * times ({ startMs, endMs }, optional) are kept too when both are numbers. Returns the row.
+         */
+        keepUnapplied(cue, text, times, message) {
+            let row = this.rows.find(function (r) {
+                return r.status !== 'saved' && r.type === 'edit' && r.cueIndex === cue.index;
+            });
+            if (!row) {
+                this.editSeq++;
+                row = {
+                    rowId: 'e' + this.editSeq,
+                    type: 'edit',
+                    cueIndex: cue.index,
+                    start: cue.start,
+                    end: cue.end,
+                    oldText: normalizeText(cue.text),
+                    newStart: null,
+                    newEnd: null,
+                };
+                this.rows.push(row);
+            }
+
+            row.newText = normalizeText(String(text));
+            if (times && typeof times.startMs === 'number' && isFinite(times.startMs) &&
+                typeof times.endMs === 'number' && isFinite(times.endMs)) {
+                row.newStart = roundTime(times.startMs, this.format);
+                row.newEnd = roundTime(times.endMs, this.format);
+            }
+
+            row.status = 'failed';
+            row.message = NOT_APPLIED + message;
+            return copyRow(row);
+        }
+
+        /**
+         * Like keepUnapplied, for a new line's form: the line is kept as a 'failed' new line. A time that does not parse
+         * is replaced by fallback's (the times the form opened with). Returns the row.
+         */
+        keepUnappliedAdd(clientId, line, fallback, message) {
+            const ok = function (ms) {
+                return typeof ms === 'number' && isFinite(ms);
+            };
+            let row = clientId ? this.findRow(clientId) : null;
+            if (!row || row.type !== 'add' || row.status === 'saved') {
+                const id = this.makeClientId();
+                row = { rowId: id, type: 'add', clientId: id, position: null };
+                this.rows.push(row);
+            }
+
+            row.startMs = roundTime(ok(line.startMs) ? line.startMs : fallback.startMs, this.format);
+            row.endMs = roundTime(ok(line.endMs) ? line.endMs : fallback.endMs, this.format);
+            row.text = normalizeText(String(line.text));
+            row.status = 'failed';
+            row.message = NOT_APPLIED + message;
+            return copyRow(row);
+        }
+
         makeClientId() {
             this.addSeq++;
             return this.newClientId ? this.newClientId(this.addSeq) : 'n' + this.addSeq;
@@ -585,6 +672,7 @@
 
         /** Stages a new line { startMs, endMs, text }. Returns { ok, row } or { ok: false, errors }. */
         stageAdd(line) {
+            line = this.roundLine(line);
             const checked = validateNewLine(line, { runtimeMs: this.runtimeMs, format: this.format });
             if (!checked.ok) {
                 return { ok: false, errors: checked.errors };
@@ -613,6 +701,7 @@
                 return { ok: false, errors: [{ field: 'row', message: 'That new line is not staged any more.' }] };
             }
 
+            line = this.roundLine(line);
             const checked = validateNewLine(line, { runtimeMs: this.runtimeMs, format: this.format });
             if (!checked.ok) {
                 return { ok: false, errors: checked.errors };
@@ -751,6 +840,9 @@
                     row.cueIndex = shiftPosition(row.cueIndex, addedPositions);
                 } else if (Object.prototype.hasOwnProperty.call(mapping, row.clientId)) {
                     row.position = mapping[row.clientId];
+                } else if (typeof row.position === 'number') {
+                    // A line added by an earlier save moves down for the lines this save put before it.
+                    row.position = shiftPosition(row.position, addedPositions);
                 }
 
                 if (sent.has(row.rowId)) {
@@ -901,7 +993,19 @@
                 const row = copyRow(stored);
                 if (row.type === 'edit' && typeof row.cueIndex === 'number' && typeof row.oldText === 'string' && typeof row.newText === 'string') {
                     const found = locateStaged(row, self.cues);
-                    if (found) {
+                    const text = validateCueText(row.newText, self.format);
+                    const timeErrors = found && timesChanged(row)
+                        ? validateTimes(row.newStart, row.newEnd, row.newEnd === found.end ? null : self.runtimeMs, 'A line')
+                        : [];
+                    if (found && (!text.ok || timeErrors.length > 0)) {
+                        // Typed text that could not be staged, kept so it was not lost: it still needs fixing.
+                        row.cueIndex = found.index;
+                        row.start = found.start;
+                        row.end = found.end;
+                        row.status = 'failed';
+                        row.message = NOT_APPLIED + (text.ok ? timeErrors[0].message : text.error.message);
+                        summary.failed.push(row.rowId);
+                    } else if (found) {
                         row.cueIndex = found.index;
                         row.start = found.start;
                         row.end = found.end;
@@ -929,7 +1033,7 @@
                         summary.restored.push(row.rowId);
                     } else {
                         row.status = 'failed';
-                        row.message = checked.errors[0].message;
+                        row.message = NOT_APPLIED + checked.errors[0].message;
                         summary.failed.push(row.rowId);
                     }
 
@@ -1285,6 +1389,7 @@
         formatTime: formatTime,
         secondsToMs: secondsToMs,
         nudgeTime: nudgeTime,
+        roundTime: roundTime,
         sortedCues: sortedCues,
         cuesAt: cuesAt,
         nearestPrevious: nearestPrevious,

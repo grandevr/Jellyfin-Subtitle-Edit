@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using SubtitleQuickEdit.Core.Ass;
 using SubtitleQuickEdit.Core.Srt;
+using SubtitleQuickEdit.Core.Storage;
 using SubtitleQuickEdit.Core.Subtitles;
 using SubtitleQuickEdit.Core.Vtt;
 
@@ -40,7 +41,7 @@ public static class SubtitleTrackInspector
                 return new TrackInspection(null, "The file is too large to edit.");
             }
 
-            data = File.ReadAllBytes(path);
+            data = SafeFileWriter.ReadWhole(path); // never half way through one of our own in-place saves
         }
         catch (UnauthorizedAccessException)
         {

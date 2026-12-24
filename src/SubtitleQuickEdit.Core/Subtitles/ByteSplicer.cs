@@ -13,6 +13,8 @@ namespace SubtitleQuickEdit.Core.Subtitles;
 /// </summary>
 internal static class ByteSplicer
 {
+    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+
     /// <summary>
     /// Encodes text in the file's encoding, turning <c>\n</c> into the file's line ending first.
     /// </summary>
@@ -67,6 +69,43 @@ internal static class ByteSplicer
         output.Write(original[cursor..]);
         return output.ToArray();
     }
+
+    /// <summary>
+    /// Keeps a UTF-8 file without a byte-order mark readable as UTF-8 after an edit. Such a file is read by guessing (here
+    /// and in Jellyfin), and a few new characters, such as a typographic apostrophe in an otherwise plain-ASCII file, can
+    /// make the guess a single-byte code page, so the player would show garbage. Then the edited file gets a UTF-8
+    /// byte-order mark, which every reader honours; otherwise it stays as it is.
+    /// </summary>
+    /// <param name="original">The encoding of the file before the edit.</param>
+    /// <param name="content">The edited content.</param>
+    /// <returns>The content, with a byte-order mark in front when it needs one.</returns>
+    internal static byte[] KeepUtf8(SubtitleEncoding original, byte[] content)
+    {
+        if (original.BomLength != 0 || !string.Equals(original.Name, "utf-8", StringComparison.Ordinal))
+        {
+            return content;
+        }
+
+        SubtitleEncoding? after = SubtitleEncoding.Detect(content);
+        if (after is not null && string.Equals(after.Name, "utf-8", StringComparison.Ordinal))
+        {
+            return content;
+        }
+
+        return [.. Utf8Bom, .. content];
+    }
+
+    /// <summary>
+    /// The encoding a verified edit must be read in: the original's, with a byte-order mark if <see cref="KeepUtf8"/>
+    /// added one.
+    /// </summary>
+    /// <param name="original">The encoding of the file before the edit.</param>
+    /// <param name="content">The edited content.</param>
+    /// <returns>The byte-order-mark length the edited file must have.</returns>
+    internal static int ExpectedBomLength(SubtitleEncoding original, ReadOnlySpan<byte> content) =>
+        original.BomLength == 0 && string.Equals(original.Name, "utf-8", StringComparison.Ordinal) && content.StartsWith(Utf8Bom)
+            ? Utf8Bom.Length
+            : original.BomLength;
 
     /// <summary>
     /// Repeats a line ending 0, 1 or 2 times.
