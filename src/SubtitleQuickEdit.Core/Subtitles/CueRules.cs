@@ -117,7 +117,9 @@ internal static class CueRules
             return;
         }
 
-        CheckSpan(start, end, runtimeMs, maxTimeMs, maxTimeMessage, "A line", edit.CuePosition);
+        // A line that already ends after the video's end (common for the last line, as the runtime is rounded) may still
+        // get a new start: the end is only checked against the runtime when it moves.
+        CheckSpan(start, end, end == cue.EndMs ? null : runtimeMs, maxTimeMs, maxTimeMessage, "A line", edit.CuePosition);
         seen[edit.CuePosition] = (start, end);
     }
 

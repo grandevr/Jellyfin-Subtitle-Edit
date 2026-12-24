@@ -431,9 +431,10 @@ public partial class SubtitleQuickEditController : ControllerBase
         }
     }
 
-    private static List<SubtitleEdit>? MapEdits(IReadOnlyList<EditDto> dtos, out ObjectResult? invalid)
+    private static List<SubtitleEdit>? MapEdits(IReadOnlyList<EditDto>? dtos, out ObjectResult? invalid)
     {
         invalid = null;
+        dtos ??= Array.Empty<EditDto>(); // "edits": null in the JSON
         var edits = new List<SubtitleEdit>(dtos.Count);
         for (int i = 0; i < dtos.Count; i++)
         {
@@ -507,8 +508,9 @@ public partial class SubtitleQuickEditController : ControllerBase
 
     private static PluginConfiguration Config() => Plugin.Instance?.Configuration ?? new PluginConfiguration();
 
+    // A runtime of 0 means Jellyfin does not know it (a file it could not probe), not a video that ends at once.
     private static long? RuntimeMs(BaseItem item) =>
-        item.RunTimeTicks.HasValue ? item.RunTimeTicks.Value / TimeSpan.TicksPerMillisecond : null;
+        item.RunTimeTicks is long ticks && ticks > 0 ? ticks / TimeSpan.TicksPerMillisecond : null;
 
     private static SubtitleSaveService NewSaveService() => new(new SafeFileWriter(), NewBackupStore());
 

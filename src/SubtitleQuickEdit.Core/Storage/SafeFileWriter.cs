@@ -70,6 +70,22 @@ public sealed class SafeFileWriter
     }
 
     /// <summary>
+    /// Reads a file the writer may be writing, after any write of it in this process has finished. When a file's owner
+    /// cannot be matched, a save copies over the file in place, so a plain read during that copy can see it empty or
+    /// cut short (a parse failure, or a hash that matches nothing); reading under the writer's lock never does.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <returns>Its content.</returns>
+    public static byte[] ReadWhole(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        lock (Gates.GetOrAdd(Path.GetFullPath(path), static _ => new object()))
+        {
+            return File.ReadAllBytes(path);
+        }
+    }
+
+    /// <summary>
     /// Replaces <paramref name="path"/> with <paramref name="newContent"/>, provided the file still hashes to
     /// <paramref name="expectedBaseHash"/>.
     /// </summary>
